@@ -6,9 +6,11 @@
 })(typeof window === 'object' ? window : globalThis, () => {
   'use strict';
   const defaults = {
-    left: { x: .435, y: .012, width: .026, height: .041 },
-    timer: { x: .478, y: .012, width: .044, height: .041 },
-    right: { x: .539, y: .012, width: .026, height: .041 }
+    // Measured on real 16:9 and 4:3 stretched recordings: the top bar keeps these
+    // positions as a share of the frame in both, so one set of boxes fits.
+    left: { x: .389, y: .02, width: .032, height: .045 },
+    timer: { x: .471, y: .02, width: .058, height: .045 },
+    right: { x: .579, y: .02, width: .032, height: .045 }
   };
   const regions = value => {
     const result = {};
@@ -19,14 +21,18 @@
     }
     return result;
   };
+  // A full row is score, clock, score. When the clock is hidden (spike planted, round
+  // end), a row of just the two scores still counts, with timer set to null.
   const parse = data => {
     if (!data || data.confidence < 45) return null;
-    const lines = data.text.trim().split(/\n+/).map(line => line.trim());
-    if (lines.length !== 3 || !/^\d{1,2}$/.test(lines[0]) || !/^\d{1,2}$/.test(lines[2])) return null;
+    const lines = data.text.trim().split(/\n+/).map(line => line.trim()).filter(Boolean);
+    const score = value => /^\d{1,2}$/.test(value) && Number(value) <= 40;
+    if (lines.length === 2 && score(lines[0]) && score(lines[1])) return { left: Number(lines[0]), right: Number(lines[1]), timer: null };
+    if (lines.length !== 3 || !score(lines[0]) || !score(lines[2])) return null;
     const clock = /^(\d):([0-5]\d)$/.exec(lines[1]);
     if (!clock) return null;
     const left = Number(lines[0]), right = Number(lines[2]), timer = Number(clock[1]) * 60 + Number(clock[2]);
-    if (left > 40 || right > 40 || timer > 100) return null;
+    if (timer > 100) return null;
     return { left, right, timer };
   };
   const sameScore = (a, b) => a && b && a.left === b.left && a.right === b.right;
@@ -36,7 +42,7 @@
   // Gaps and unfinished rounds are omitted, never filled using fixed intervals.
   async function detect({ duration, read, signal, progress = () => {}, step = 2 }) {
     if (!Number.isFinite(duration) || duration <= 0 || duration > 7200) throw new Error('Choose a recording no longer than two hours.');
-    const rounds = []; let previous = null, buying = null, active = null, pending = null, resetting = null, map = 1;
+    const rounds = []; let score = null, previous = null, buying = null, active = null, pending = null, map = 1;
     const refine = async (from, to, matches) => {
       while (to - from > .25) {
         abort(signal); const mid = (from + to) / 2, sample = await read(mid);
@@ -45,32 +51,37 @@
       }
       return { time: +to.toFixed(3), uncertain: false };
     };
+    const reset = () => { active = null; pending = null; buying = null; };
     for (let time = 0; time < duration; time += step) {
       abort(signal); const value = await read(time); abort(signal); progress(time / duration);
-      if (!value) { if (previous && time - previous.time > 12) { buying = null; active = null; pending = null; } continue; }
+      // Smoke, kill banners and spike plants hide the HUD for a while; only a long
+      // silence (a pause, a cut, the end of a map) drops the round in progress.
+      if (!value) { if (previous && time - previous.time > 50) { reset(); previous = null; } continue; }
       const sample = { ...value, time };
-      if (resetting) {
-        if (value.left === 0 && value.right === 0 && time - resetting.time <= step * 2) { map++; previous = null; active = null; pending = null; buying = null; }
-        resetting = null;
+      if (!sameScore(score, sample)) {
+        // A new score only counts once the next reading agrees, so one misread digit
+        // can neither end a round nor start a new map.
+        const next = time + step < duration ? await read(time + step) : null; abort(signal);
+        if (!sameScore(next, sample)) continue;
+        if (score && sample.left + sample.right < score.left + score.right) {
+          if (sample.left === 0 && sample.right === 0) map++;
+          score = { left: sample.left, right: sample.right }; reset(); previous = sample; continue;
+        }
+        if (active && pending === null && increment(active.score, sample) && previous) pending = { from: previous.time, sample };
+        else if (active && !increment(active.score, sample)) reset();
+        score = { left: sample.left, right: sample.right };
       }
-      if (previous && value.left + value.right < previous.left + previous.right) {
-        // A single misread score or replay is not evidence of a new map.
-        if (value.left === 0 && value.right === 0) resetting = sample;
-        active = null; pending = null; buying = null; continue;
+      if (pending && active && sameScore(pending.sample, sample) && sample.time > pending.sample.time) {
+        const boundary = await refine(pending.from, pending.sample.time, frame => increment(active.score, frame));
+        if (boundary.time > active.start) rounds.push({ id: 'hud-' + rounds.length, map: active.map, round: active.score.left + active.score.right + 1, start: active.start, end: boundary.time, confidence: 'low', evidence: 'Observed buy-to-live timer reset and score increment. HUD samples are 2 seconds apart, refined to a 0.25-second window where readable. Review for replays or delayed score updates.', confirmed: false });
+        active = null; pending = null;
       }
-      if (pending) {
-        if (sameScore(pending.sample, sample) && active) {
-          const boundary = await refine(pending.from, pending.sample.time, frame => increment(active.score, frame));
-          if (boundary.time > active.start) rounds.push({ id: 'hud-' + rounds.length, map: active.map, round: active.score.left + active.score.right + 1, start: active.start, end: boundary.time, confidence: 'low', evidence: 'Observed buy-to-live timer reset and score increment. HUD samples are 2 seconds apart, refined to a 0.25-second window where readable. Review for replays or delayed score updates.', confirmed: false });
-          active = null; pending = null;
-        } else pending = null;
-      }
-      if (active && increment(active.score, value) && previous) pending = { from: previous.time, sample };
-      else if (active && !sameScore(active.score, value)) active = null;
-      if (value.timer <= 45 && !active) buying = sample;
-      if (!active && buying && previous && sameScore(buying, sample) && time - previous.time <= step * 2 && previous.timer <= 45 && value.timer >= 97 && value.timer <= 100) {
-        const boundary = await refine(previous.time, time, frame => sameScore(frame, sample) && frame.timer >= 97);
-        active = { start: boundary.time, score: sample, map }; buying = null;
+      if (sample.timer !== null) {
+        if (sample.timer <= 45 && !active) buying = sample;
+        if (!active && buying && previous && previous.timer !== null && sameScore(buying, sample) && time - previous.time <= step * 2 && previous.timer <= 45 && sample.timer >= 97 && sample.timer <= 100) {
+          const boundary = await refine(previous.time, time, frame => sameScore(frame, sample) && frame.timer !== null && frame.timer >= 97);
+          active = { start: boundary.time, score: { left: sample.left, right: sample.right }, map }; buying = null;
+        }
       }
       previous = sample;
     }
@@ -119,8 +130,10 @@
       ctx.drawImage(video, box.x * video.videoWidth, box.y * video.videoHeight, box.width * video.videoWidth, box.height * video.videoHeight, Math.round((420 - width) / 2), 14 + index * 80, width, height);
       const pixels = ctx.getImageData(Math.round((420 - width) / 2), 14 + index * 80, width, height);
       for (let i = 0; i < pixels.data.length; i += 4) {
-        const bright = Math.max(pixels.data[i], pixels.data[i + 1], pixels.data[i + 2]);
-        pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = bright >= 170 ? 0 : 255;
+        // HUD digits are near-white. Coloured team banners and bright map walls are not.
+        const r = pixels.data[i], g = pixels.data[i + 1], b = pixels.data[i + 2];
+        const bright = Math.max(r, g, b), spread = bright - Math.min(r, g, b);
+        pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = bright >= 205 && spread <= 55 ? 0 : 255;
       }
       ctx.putImageData(pixels, Math.round((420 - width) / 2), 14 + index * 80);
     });

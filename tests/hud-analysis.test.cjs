@@ -42,3 +42,16 @@ test('a recording opening mid-round waits for the next live start and keeps matc
   assert.equal(rounds.length, 1); assert.equal(rounds[0].round, 8);
   assert.ok(Math.abs(rounds[0].start - 28) <= .25); assert.ok(Math.abs(rounds[0].end - 52) <= .25);
 });
+
+test('spike plants (no clock) and a single misread digit keep the round', async () => {
+  assert.deepEqual(hud.parse({ text: '3\n2\n', confidence: 90 }), { left: 3, right: 2, timer: null });
+  const rounds = await hud.detect({ duration: 120, read: async time => {
+    if (time >= 60 && time < 80) return time % 4 === 0 ? { left: 3, right: 2, timer: null } : null; // spike planted
+    if (time === 40) return { left: 3, right: 4, timer: 60 }; // one misread digit
+    const right = time >= 84 ? 3 : 2;
+    const timer = time < 20 ? 30 - time : time < 84 ? Math.max(0, 100 - Math.floor(time - 20)) : 30;
+    return { left: 3, right, timer };
+  } });
+  assert.equal(rounds.length, 1); assert.equal(rounds[0].round, 6);
+  assert.ok(Math.abs(rounds[0].start - 20) <= 2); assert.ok(rounds[0].end > 78 && rounds[0].end <= 84);
+});
