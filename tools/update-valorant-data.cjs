@@ -1,6 +1,6 @@
 // Copies the Valorant data the site needs from valorant-api.com into assets/valorant/,
 // so the pages work on networks that cannot reach that service. Run it again after a
-// new map, agent or Vandal skin comes out:  node tools/update-valorant-data.cjs
+// new Vandal skin comes out:  node tools/update-valorant-data.cjs
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -21,28 +21,18 @@ const image = async (url, file) => {
 };
 
 (async () => {
-  const [maps, agents, weapon, tiers] = await Promise.all([
-    json('https://valorant-api.com/v1/maps'),
-    json('https://valorant-api.com/v1/agents?isPlayableCharacter=true'),
+  const [weapon, tiers] = await Promise.all([
     json('https://valorant-api.com/v1/weapons/' + VANDAL),
     json('https://valorant-api.com/v1/contenttiers')
   ]);
-  const data = { updated: new Date().toISOString().slice(0, 10), maps: [], agents: [], tiers: [], vandalSkins: [] };
-  for (const map of maps.filter((item) => item.displayIcon && item.tacticalDescription)) {
-    data.maps.push({ uuid: map.uuid, displayName: map.displayName, tacticalDescription: map.tacticalDescription, displayIcon: await image(map.displayIcon, 'maps/' + map.uuid + '.png') });
-  }
-  for (const agent of agents) {
-    const abilities = [];
-    for (const ability of agent.abilities.filter((item) => item.displayName && item.slot !== 'Passive')) {
-      abilities.push({ slot: ability.slot, displayName: ability.displayName, displayIcon: ability.displayIcon ? await image(ability.displayIcon, 'abilities/' + agent.uuid + '-' + ability.slot.toLowerCase() + '.png') : null });
-    }
-    data.agents.push({ uuid: agent.uuid, displayName: agent.displayName, displayIconSmall: await image(agent.displayIconSmall || agent.displayIcon, 'agents/' + agent.uuid + '.png'), abilities });
-  }
+  const data = { updated: new Date().toISOString().slice(0, 10), tiers: [], vandalSkins: [] };
   data.tiers = tiers.map((tier) => ({ uuid: tier.uuid, devName: tier.devName }));
   for (const skin of weapon.skins.filter((item) => item.displayName && !/^Random /i.test(item.displayName))) {
-    const source = skin.displayIcon || (skin.chromas && skin.chromas[0] && skin.chromas[0].fullRender) || (skin.levels && skin.levels[0] && skin.levels[0].displayIcon);
+    // The Standard Vandal's own icon is a grey placeholder, so use its full render.
+    const render = skin.chromas && skin.chromas[0] && skin.chromas[0].fullRender;
+    const source = (/^Standard /.test(skin.displayName) && render) || skin.displayIcon || (skin.chromas && skin.chromas[0] && skin.chromas[0].fullRender) || (skin.levels && skin.levels[0] && skin.levels[0].displayIcon);
     data.vandalSkins.push({ displayName: skin.displayName, contentTierUuid: skin.contentTierUuid, displayIcon: source ? await image(source, 'skins/' + skin.uuid + '.png') : null });
   }
   fs.writeFileSync(path.join(out, 'data.json'), JSON.stringify(data));
-  console.log(data.maps.length + ' maps, ' + data.agents.length + ' agents, ' + data.vandalSkins.length + ' Vandal skins saved to assets/valorant/');
+  console.log(data.vandalSkins.length + ' Vandal skins saved to assets/valorant/');
 })().catch((error) => { console.error(error.message); process.exit(1); });

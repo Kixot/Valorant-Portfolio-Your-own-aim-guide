@@ -49,4 +49,4 @@ Files in `assets/vendor/` are unmodified copies, served from this site so pages 
 
 ## Valorant data
 
-`assets/valorant/` holds map, agent, ability, rank and Vandal skin names and images copied from valorant-api.com by `tools/update-valorant-data.cjs`. Valorant and its assets belong to Riot Games. Kixot was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.
+`assets/valorant/` holds rank and Vandal skin names and images copied from valorant-api.com by `tools/update-valorant-data.cjs`. Valorant and its assets belong to Riot Games. Kixot was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.

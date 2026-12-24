@@ -1373,7 +1373,7 @@
         const totals = [];
         if (f) totals.push('flick ' + f.score.toLocaleString());
         if (p) totals.push('precision ' + p.score.toLocaleString());
-        if (t) totals.push('tracking ' + t.score.toLocaleString() + ' = ' + tRank.name + ' pace');
+        if (t) totals.push('tracking ' + t.score.toLocaleString() + ' (' + tRank.name + ' tracking pace)');
         totals.push('on ' + ((f || p || t).diff || 'ranked') + ' difficulty');
         $('#resTotal').textContent = totals.join(' · ');
 
@@ -1392,9 +1392,9 @@
         mk('Shots fired', ((f ? f.shots : 0) + (p ? p.shots : 0)).toLocaleString(), ((f ? f.hits : 0) + (p ? p.hits : 0)) + ' hit overall');
 
         const rows = [];
-        if (f) rows.push({ h: 'Flicks', acc: f.acc, score: f.score, sub: f.acc + '% acc · ' + f.streak + ' best streak', tip: f.acc >= 60 ? 'turns are crisp. keep them warm.' : 'big moves with the arm, stop with the wrist.' });
-        if (p) rows.push({ h: 'Precision', acc: p.acc, score: p.score, sub: p.acc + '% acc · ' + p.streak + ' best streak', tip: p.acc >= 60 ? 'micro adjustments looking pro.' : 'small targets shaking you? sens might be too fast. or its skill issue (jk).' });
-        if (t) rows.push({ h: 'Tracking', acc: t.acc, score: t.score, sub: t.acc + '% time on bot', tip: t.acc >= 55 ? 'glue hands detected' : 'aim with the arm, correct with the wrist, never stop moving.' });
+        if (f) rows.push({ h: 'Flicks', acc: f.acc, score: f.score, sub: f.acc + '% acc · ' + f.streak + ' best streak', good: f.acc >= 60, tip: f.acc >= 60 ? 'turns are crisp. keep them warm.' : 'big moves with the arm, stop with the wrist.' });
+        if (p) rows.push({ h: 'Precision', acc: p.acc, score: p.score, sub: p.acc + '% acc · ' + p.streak + ' best streak', good: p.acc >= 60, tip: p.acc >= 60 ? 'micro adjustments looking pro.' : 'small targets shaking you? sens might be too fast. or its skill issue (jk).' });
+        if (t) rows.push({ h: 'Tracking', acc: t.acc, score: t.score, sub: t.acc + '% time on bot', good: t.acc >= 55, tip: t.acc >= 55 ? 'glue hands detected' : 'aim with the arm, correct with the wrist, never stop moving.' });
         const ov = $('#overview');
         ov.innerHTML = '';
         rows.forEach((r) => {
@@ -1426,10 +1426,10 @@
         const rankIdx = BENCH.indexOf(rank);
         const tRankIdx = t ? BENCH.findIndex((b) => b.name === tRank.name) : -99;
         const tips = [
-          { h: 'Fix first: ' + worst.h, b: worst.tip },
-          { h: 'Climb the benchmark', b: nextRank ? (nextRank.name + ' needs ' + nextRank.min.toLocaleString() + ' avg on flick/precision. you are ' + (nextRank.min - soloAvg).toLocaleString() + ' away. that is like ' + Math.ceil((nextRank.min - soloAvg) / 300) + ' good runs. very doable.') : 'you maxed the benchmarks. outside time. grass. touch it.' },
-          { h: 'Balance check', b: !t ? 'flick and precision are dialed in. add a tracking run to balance the whole setup.' : (rankIdx + 2 <= tRankIdx) ? ('your flicks say ' + rank.name + ' but your tracking says ' + tRank.name + '. in game that looks like winning duels but losing crosshair placement while moving. grind track mode.') : (tRankIdx + 2 <= rankIdx) ? 'tracking carries you (' + tRank.name + ') but flicks lag at ' + rank.name + '. stop holding angles, go click heads.' : 'all three modes are in the same tier. balanced setup, rare and beautiful.' },
-          { h: 'Difficulty', b: (diff.id === 3 && soloAvg < 6000) ? 'you volunteered for radiant trials and got humbled, respect. drop to asc lobby until you crack 6k avg.' :
+          { h: (worst.good ? 'Keep warm: ' : 'Fix first: ') + worst.h, b: worst.tip },
+          { h: 'Climb the benchmark', b: !solo.length ? 'the benchmark runs on flick and precision scores. run one of those to see how far the next rank is.' : nextRank ? (nextRank.name + ' needs ' + nextRank.min.toLocaleString() + ' avg on flick/precision. you are ' + (nextRank.min - soloAvg).toLocaleString() + ' away. that is like ' + Math.ceil((nextRank.min - soloAvg) / 300) + ' good runs. very doable.') : 'you maxed the benchmarks. outside time. grass. touch it.' },
+          { h: 'Balance check', b: !solo.length ? 'add a flick or precision run to see how it compares with your tracking.' : !t ? 'add a tracking run to see how it compares with your flicks.' : (rankIdx + 2 <= tRankIdx) ? ('your flicks say ' + rank.name + ' but your tracking says ' + tRank.name + '. in game that looks like winning duels but losing crosshair placement while moving. grind track mode.') : (tRankIdx + 2 <= rankIdx) ? 'tracking carries you (' + tRank.name + ') but flicks lag at ' + rank.name + '. stop holding angles, go click heads.' : 'all three modes are in the same tier. balanced setup, rare and beautiful.' },
+          { h: 'Difficulty', b: (diff.id === 3 && solo.length && soloAvg < 6000) ? 'you volunteered for radiant trials and got humbled, respect. drop to asc lobby until you crack 6k avg.' :
             (diff.id === 0 && soloAvg > 9000) ? 'bore diff detected, you are smurfing the warmup tier. go up a level, champ.' :
             'training at ' + diff.label.toLowerCase() + ' (' + diff.medal + '). switch it up anytime in settings.' },
           { h: 'Crosshair', b: settings.gap > 6 ? 'huge gap crosshair. its fine, but tighter gap = better precision reference. try gap 2 to 4.' : 'crosshair setup looks sane. keep it at head height, thats free kills.' },
