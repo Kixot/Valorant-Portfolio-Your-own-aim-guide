@@ -216,6 +216,10 @@
     }
     .session-banner.is-on { display: block; }
 
+    /* tracking: says what to do in the middle of the screen until the player holds fire */
+    .hold-prompt { position: absolute; left: 50%; top: 64%; transform: translate(-50%, 8px); z-index: 6; padding: 12px 22px; background: #ffffff; color: #000000; font-weight: 700; font-size: clamp(15px, 1.7vw, 20px); letter-spacing: 0.02em; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.14s, transform 0.14s; }
+    .hold-prompt.is-on { opacity: 1; transform: translate(-50%, 0); }
+
     .range-note { position: absolute; bottom: 12px; left: 14px; font-size: 11.5px; font-weight: 500; color: var(--muted); background: rgba(0, 0, 0, 0.65); padding: 5px 10px; z-index: 6; }
 
     .range-overlay {
@@ -373,6 +377,15 @@
        time esc pops the pause overlay. nothing persistent floats over the range. */
     .ov-fs { position: absolute; top: 16px; right: 16px; }
 
+    /* only while a run is paused: volume top left, restart and the other exercises under Resume */
+    .ov-vol, .ov-pause { display: none; }
+    .is-paused .range-hud, .range-overlay:not(.is-hidden) ~ #fireBtn { visibility: hidden; }
+    .is-paused .ov-vol { display: flex; align-items: center; gap: 12px; position: absolute; top: 16px; left: 16px; height: 34px; padding: 0 14px; background: #000000; border: 1px solid var(--line-strong); font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text); }
+    .ov-vol input[type="range"] { flex: none; width: 130px; min-width: 0; }
+    .ov-vol b { min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
+    .is-paused .ov-pause { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+    @media (max-width: 640px) { .ov-vol input[type="range"] { width: 64px; } .ov-vol b { display: none; } }
+
     .drill { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 11px 14px; border: 1px solid var(--line); border-radius: 10px; margin-top: 9px; background: rgba(0, 0, 0, 0.5); }
     .drill b { color: var(--text); }
     .drill p { font-size: 12.5px; font-weight: 500; color: var(--muted); margin-top: 2px; }
@@ -391,6 +404,7 @@
       cursor: pointer;
       place-items: center;
     }
+    #fireBtn { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     #fireBtn:active { transform: scale(0.92); }
 
     /* ============ flat mode: black + white ============ */

@@ -160,12 +160,21 @@
         <p id="sensitivityStatus" role="status" aria-live="polite"></p>
       </div>
 
-      <details class="dojo-expand" id="advancedSettings">
+      <details class="dojo-expand" id="advancedSettings" open>
         <summary>Advanced settings</summary>
       <div class="card">
         <div class="set-row">
           <label>difficulty</label>
           <div class="opts" data-single id="optDiffLive"></div>
+        </div>
+        <div class="set-row">
+          <label>sound</label>
+          <div class="opts" data-single id="optSound"></div>
+        </div>
+        <div class="set-row">
+          <label for="rngVol">volume</label>
+          <input type="range" id="rngVol" min="0" max="100" value="50" />
+          <span class="set-val" id="valVol">50</span>
         </div>
         <div class="set-row">
           <label>crosshair color</label>
@@ -228,11 +237,13 @@
             <div class="hud-chip hud-chip--score">score<b id="hudScore">0</b></div>
             <div class="hud-chip hud-chip--time">time<b id="hudTime">30.0</b></div>
             <div class="hud-chip">acc<b id="hudAcc">-</b></div>
-            <div class="hud-chip">streak<b id="hudStreak">0</b></div>
+            <div class="hud-chip"><span id="hudStreakLabel">streak</span><b id="hudStreak">0</b></div>
             <div class="session-banner" id="sessionBanner"></div>
           </div>
+          <div class="hold-prompt" id="holdPrompt" aria-hidden="true">hold left mouse</div>
           <div class="range-note" id="rangeNote">click the range to lock in</div>
           <div class="range-overlay" id="overlay">
+            <label class="ov-vol">volume<input type="range" id="rngVolPause" min="0" max="100" value="50" /><b id="valVolPause">50</b></label>
             <h3 id="ovTitle"><span class="accent">FLICK</span> RANGE</h3>
             <p id="ovDesc"></p>
             <div id="ovBig"></div>
@@ -241,6 +252,12 @@
             <p id="ovNext"></p>
             <button class="rbtn rbtn--solid" id="ovBtn" type="button">Start</button>
             <button class="rbtn" id="ovBtn2" type="button" hidden>start next</button>
+            <div class="ov-pause">
+              <button class="rbtn rbtn--mini" id="ovRestart" type="button">restart</button>
+              <button class="rbtn rbtn--mini" type="button" data-pause-mode="flick">flick</button>
+              <button class="rbtn rbtn--mini" type="button" data-pause-mode="precision">precision</button>
+              <button class="rbtn rbtn--mini" type="button" data-pause-mode="track">tracking</button>
+            </div>
             <button class="rbtn rbtn--mini ov-fs" id="ovFs" type="button" data-emj-skip>fullscreen aim</button>
           </div>
           <button id="fireBtn" type="button" aria-label="Fire">fire</button>

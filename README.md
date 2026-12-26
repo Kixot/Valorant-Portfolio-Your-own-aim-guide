@@ -46,6 +46,10 @@ The Dojo has a Vandal skin picker. Skin names, tiers and renders load from valor
 
 VOD round detection starts by itself when a video is ready; there is no Analyze button. The on-device scan shows a live ETA. Changing the analyzer or closing the HUD box panel reruns it when no rounds were found. The browser tests that click `#analyzeRounds` predate this change and need updating before they are run again.
 
+All Dojo sound goes through one volume setting (Advanced settings, the pause screen, or `M` to mute mid-run), saved locally as `kixot_sound`. The default is `soft`: short quiet hit ticks. `skin kill sounds` plays the picked skin's kill sounds, first to fifth and then the ace until a miss, with every clip brought to the same level first. `off` is silent.
+
+Tracking fires for as long as the left mouse button (or the on-screen fire button) is held. The bot is grey until it is being hit, then turns white with a ring, and a prompt says to hold whenever the button is up. Pausing opens restart and the other exercises; both drop the unfinished run.
+
 Range sounds are optional files in `assets/audio/`, listed in `assets/dojo-assets.json`: `shotSound` plays on every shot, `killSounds` on the first to fifth kill, and `skinSounds[skin name] = { shot, kills }` overrides both for one skin. With no files the range uses generated sounds; no game audio is bundled. The skin panel reports whether a skin's 3D model loaded.
 
 Kill sounds can also come from one file per skin holding the first to fifth kill back to back: `skinSounds[skin name] = { killSprite, marks }`, with `marks` as five `[start, end]` pairs in seconds, and a top-level `killSprite: { file, marks }` for skins without their own. The audio files in `assets/audio/` were supplied by the site owner. A model entry may be `{ file, keep, rotateY, scale }`; `keep` names the parts to show when a file holds several guns. The range turns each model so its thin end (the muzzle) points away from the camera.

@@ -299,10 +299,14 @@
         $('#stepSurvey').classList.remove('hidden');
       });
       $('#btnBackPlan').addEventListener('click', () => {
-        if (playing || counting) return;
+        if ((playing && !paused) || counting) return;
+        if (!hasPlan) { returnToModes(); return; }
+        if (paused) {
+          if (!confirm('Leave this drill? This unfinished run will not be saved.')) return;
+          document.querySelector('.mode-btn.is-active').click(); /* back to a clean start screen */
+        }
         $('#stepSettings').classList.add('hidden');
-        if (hasPlan) $('#stepPlan').classList.remove('hidden');
-        else returnToModes();
+        $('#stepPlan').classList.remove('hidden');
       });
       $('#btnResults').addEventListener('click', () => {
         $('#stepSettings').classList.add('hidden');
@@ -330,15 +334,18 @@
       }
 
       /* the guide leads, but it never locks anyone out: every mode stays playable.
-         an unfinished run keeps its mode, including while paused. the
-         player chooses another exercise after the current run ends. */
+         a live run keeps its mode. pausing opens restart and the other exercises. */
       const syncModeButtons = () => {
         const busy = playing || counting;
-        document.querySelectorAll('#optDiffLive button, #btnQuick, #btnBackPlan').forEach(control => { control.disabled = busy; });
+        const live = (playing && !paused) || counting;
+        overlay.parentElement.classList.toggle('is-paused', playing && paused && !counting && !lockPending);
+        document.querySelectorAll('[data-pause-mode]').forEach((b) => { b.hidden = b.dataset.pauseMode === mode; });
+        document.querySelectorAll('#optDiffLive button, #btnQuick').forEach(control => { control.disabled = busy; });
+        $('#btnBackPlan').disabled = live;
         $('#myProgress').hidden = busy;
         document.querySelector('a[href="#myProgress"]').hidden = busy;
         document.querySelectorAll('.mode-btn').forEach((b) => {
-          b.disabled = busy;
+          b.disabled = live;
         });
       };
 
@@ -367,6 +374,16 @@
 
       /* ================= settings ================= */
       const settings = { dpi: 800, color: '#ffffff', style: 'cross', outline: false, len: 4, thick: 1, gap: 2, sens: 0.4 };
+      /* hit: 'soft' short ticks, 'skin' the picked skin's kill sounds, 'off' none.
+         volume 50 is the normal level; every Dojo sound goes through it. */
+      const sound = { hit: 'soft', volume: 50, muted: false };
+      try {
+        const saved = JSON.parse(localStorage.getItem('kixot_sound') || 'null');
+        if (saved && saved.version === 1) {
+          if (['soft', 'skin', 'off'].includes(saved.hit)) sound.hit = saved.hit;
+          if (Number.isFinite(saved.volume) && saved.volume >= 0 && saved.volume <= 100) sound.volume = Math.round(saved.volume);
+        }
+      } catch { /* Keep defaults when settings storage is unavailable or damaged. */ }
       let mouseInputMode = 'unlocked', inputWarning = '';
       /* ---- valorant sens math, exact ----
          valorant turns 0.07 degrees per mouse COUNT per sens point, on raw input.
@@ -512,7 +529,7 @@
       const MODES = {
         flick:     { name: ['FLICK', 'RANGE'],     desc: 'bring out your inner you.', dur: 30, field: 3, size: 0.55 },
         precision: { name: ['PRECISION', 'RANGE'], desc: 'bring out your inner you.', dur: 30, field: 3, size: 0.3 },
-        track:     { name: ['TRACKING', 'RANGE'],  desc: 'bring out your inner you.', dur: 30, field: 1, size: 0.6 }
+        track:     { name: ['TRACKING', 'RANGE'],  desc: 'bring out your inner you.', dur: 30, field: 1, size: 0.6, how: 'hold left mouse and stay on the bot', howTouch: 'hold fire and stay on the bot' }
       };
 
       const canvas3d = $('#range3d');
@@ -529,6 +546,8 @@
       const hudTime = $('#hudTime');
       const hudAcc = $('#hudAcc');
       const hudStreak = $('#hudStreak');
+      const hudStreakLabel = $('#hudStreakLabel');
+      const holdPrompt = $('#holdPrompt');
       const rangeNote = $('#rangeNote');
       const fireBtn = $('#fireBtn');
       const isTouch = window.matchMedia('(pointer: coarse)').matches;
@@ -553,6 +572,13 @@
       };
       let lastT = 0, rafId = null, countdownTimer = null, lockPending = false;
       let holding = false;
+      /* tracking fires for as long as the button is down, at the vandal's own rate */
+      const FIRE_GAP = 1 / 9.75;
+      let fireWait = 0, idleFor = 0, volley = 0, onBot = false, flash = null;
+      const howTo = () => (isTouch ? MODES[mode].howTouch : MODES[mode].how) || '';
+      const liveNote = () => (isTouch
+        ? (mode === 'track' ? 'drag to aim · hold fire on the bot' : 'drag to aim · tap fire to shoot')
+        : (mode === 'track' ? 'hold left mouse on the bot' : 'click to shoot') + ' · esc to pause · m to ' + (sound.muted ? 'unmute' : 'mute'));
 
       /* valorant has NO yaw limit: you can spin all day, and big tracking turns are
          normal. the old hard ±180° wall silently swallowed every further mouse
@@ -718,7 +744,7 @@
 
       /* optional 3d skin models: a skin only swaps the gun when assets/dojo-assets.json
          lists a model file for it. anything missing or broken keeps the built-in gun. */
-      let gunBox = null, gunModel = null, gunEnv = null, skinToken = 0, gltfLoad = null;
+      let gunBox = null, gunModel = null, muzzle = null, gunEnv = null, skinToken = 0, gltfLoad = null;
       const loadGltf = () => {
         if (THREE.GLTFLoader) return Promise.resolve();
         if (gltfLoad) return gltfLoad;
@@ -733,8 +759,10 @@
       };
       const applySkinModel = (skin) => {
         if (!gun || !window.THREE) return;
+        if (!muzzle) muzzle = new THREE.Vector3();
         const expected = ++skinToken;
         if (gunModel) { gun.remove(gunModel); gunModel = null; }
+        muzzle.set(0, 0.015, -1.4);
         gunBox.visible = true;
         if (!skin) return;
         if (!skin.model) {
@@ -820,6 +848,18 @@
           holder.scale.setScalar(1.8 / longest * skin.model.scale);
           const center = new THREE.Box3().setFromObject(holder).getCenter(new THREE.Vector3());
           holder.position.set(-center.x, -center.y - 0.03, -center.z - 0.48);
+          /* the tip of this gun's barrel, for the muzzle flash */
+          holder.updateMatrixWorld(true);
+          const front = new THREE.Box3().setFromObject(holder).min.z, tip = new THREE.Box3();
+          holder.traverse((part) => {
+            const spots = part.isMesh && part.geometry && part.geometry.attributes.position;
+            if (!spots) return;
+            for (let i = 0; i < spots.count; i++) {
+              vertex.fromBufferAttribute(spots, i).applyMatrix4(part.matrixWorld);
+              if (vertex.z < front + 0.05) tip.expandByPoint(vertex);
+            }
+          });
+          if (!tip.isEmpty()) { tip.getCenter(muzzle); muzzle.z = front - 0.03; }
           /* the range is lit for white targets on black, which leaves a textured
              gun almost unlit. two short-range lamps travel with it instead. */
           const rig = new THREE.Group();
@@ -867,7 +907,14 @@
         const t = new THREE.Mesh(sphereGeo(r), targetMat(isTrack));
         if (isTrack) {
           t.position.set(0, 2.1, -14);
-          t.userData = { r, vx: (Math.random() < 0.5 ? -1 : 1) * 2.8 * diff.track, turn: 0, wob: Math.random() * 6 };
+          t.userData = { r, vx: (Math.random() < 0.5 ? -1 : 1) * 2.8 * diff.track, turn: 0, wob: Math.random() * 6, lit: 0 };
+          /* grey while nobody is hitting it. under fire it turns white and the ring closes in. */
+          const ring = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.42, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+          ring.visible = false;
+          t.add(ring);
+          t.userData.ring = ring;
+          t.material.color.setScalar(0.42);
+          t.material.emissiveIntensity = 0.12;
         } else {
           const z = -6 - Math.random() * 13, distance = camera.position.z - z;
           const halfHeight = distance * Math.tan(camera.fov * Math.PI / 360);
@@ -884,15 +931,21 @@
         targets.push(t);
       };
 
-      const clearTargets = () => { if (scene) targets.forEach((t) => scene.remove(t)); targets = []; };
+      const clearTargets = () => {
+        if (scene) targets.forEach((t) => {
+          scene.remove(t);
+          if (t.userData.ring) { t.userData.ring.geometry.dispose(); t.userData.ring.material.dispose(); }
+        });
+        targets = [];
+      };
 
       /* sparks share one geometry + one material per burst (they fade in sync) */
       let sparkGeo = null;
-      const burst = (pos) => {
+      const burst = (pos, count = 10) => {
         if (reducedMotion) return;
         if (!sparkGeo) sparkGeo = new THREE.SphereGeometry(0.05, 6, 6);
         const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true });
-        for (let i = 0; i < 10; i++) {
+        for (let i = 0; i < count; i++) {
           const s = new THREE.Mesh(sparkGeo, sparkMat);
           s.position.copy(pos);
           s.userData = { spark: true, life: 1, mat: sparkMat, v: new THREE.Vector3((Math.random() - 0.5) * 6, Math.random() * 4, (Math.random() - 0.5) * 6) };
@@ -903,8 +956,38 @@
 
       let raycaster = null; /* created lazily once three.js is actually loaded */
 
+      /* one round of held fire: the gun kicks and flashes, and the tick is higher on the bot */
+      const heldShot = (hit) => {
+        volley++;
+        shots++;
+        if (hit) hits++;
+        if (!shotSound()) {
+          if (hit) beep(740, 0.035, 'triangle', 0.045); else beep(170, 0.03, 'triangle', 0.05);
+        }
+        if (hit) burst(hit.point, 2);
+        if (gun && !reducedMotion) {
+          gun.position.z = -0.565;
+          gun.rotation.x = 0.012;
+          showFlash();
+        }
+      };
+      const showFlash = () => {
+        if (!flash) {
+          const c = document.createElement('canvas'); c.width = c.height = 64;
+          const g = c.getContext('2d'), glow = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+          glow.addColorStop(0, 'rgba(255,255,255,1)'); glow.addColorStop(0.3, 'rgba(255,255,255,0.5)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
+          g.fillStyle = glow; g.fillRect(0, 0, 64, 64);
+          flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+          flash.scale.setScalar(0.2);
+          gun.add(flash);
+        }
+        flash.position.copy(muzzle);
+        flash.material.opacity = 0.55;
+      };
+
       const shoot = () => {
         if (!playing || paused) return;
+        if (mode === 'track') return; /* held fire is handled in the loop */
         const fired = shotSound();
         if (!raycaster) raycaster = new THREE.Raycaster();
         shots++;
@@ -917,18 +1000,16 @@
           hits++;
           streak++;
           bestStreak = Math.max(bestStreak, streak);
-          if (mode !== 'track') {
-            score += diff.pts + streak * 15;
-            scene.remove(obj);
-            targets = targets.filter((t) => t !== obj);
-            // Replace in the same shot so pausing cannot cancel a pending spawn.
-            spawnTarget();
-            burst(hitArr[0].point);
-            killSound(streak);
-          } else beep(760 + Math.min(500, streak * 40), 0.06, 'square', 0.05);
-        } else if (mode !== 'track') {
+          score += diff.pts + streak * 15;
+          scene.remove(obj);
+          targets = targets.filter((t) => t !== obj);
+          // Replace in the same shot so pausing cannot cancel a pending spawn.
+          spawnTarget();
+          burst(hitArr[0].point);
+          hitSound(streak);
+        } else {
           streak = 0;
-          if (!fired) beep(140, 0.09, 'sawtooth', 0.04);
+          if (!fired) beep(150, 0.06, 'triangle', 0.07);
         }
         updateHud();
       };
@@ -944,23 +1025,35 @@
           const elapsed = MODES[mode].dur - Math.max(0, timeLeft);
           const pct = elapsed > 0.3 ? Math.round(Math.min(1, onT / elapsed) * 100) : 0;
           setTxt(hudAcc, elapsed > 0.3 ? pct + '%' : '-');
-          setTxt(hudStreak, pct + '%');
+          setTxt(hudStreakLabel, 'on bot');
+          setTxt(hudStreak, onT.toFixed(1) + 's');
         } else {
+          setTxt(hudStreakLabel, 'streak');
           setTxt(hudAcc, shots ? Math.round(hits / shots * 100) + '%' : '-');
           setTxt(hudStreak, String(streak));
         }
       };
 
+      /* every sound leaves through one gain node, so volume, mute and "off" reach all of them */
+      const audioCtx = () => { if (!beep.ctx) beep.ctx = new (window.AudioContext || window.webkitAudioContext)(); return beep.ctx; };
+      const loudness = () => (sound.muted || sound.hit === 'off' ? 0 : Math.pow(sound.volume / 50, 1.7));
+      const speaker = () => {
+        const ctx = audioCtx();
+        if (!beep.out) { beep.out = ctx.createGain(); beep.out.gain.value = loudness(); beep.out.connect(ctx.destination); }
+        return beep.out;
+      };
+      const applyVolume = () => { if (beep.out) beep.out.gain.setTargetAtTime(loudness(), beep.ctx.currentTime, 0.015); };
       const beep = (freq, dur, type, vol) => {
+        if (!loudness()) return;
         try {
-          if (!beep.ctx) beep.ctx = new (window.AudioContext || window.webkitAudioContext)();
+          const out = speaker();
           const o = beep.ctx.createOscillator();
           const g = beep.ctx.createGain();
           o.type = type || 'square';
           o.frequency.value = freq;
           g.gain.setValueAtTime(vol || 0.05, beep.ctx.currentTime);
           g.gain.exponentialRampToValueAtTime(0.0001, beep.ctx.currentTime + (dur || 0.08));
-          o.connect(g); g.connect(beep.ctx.destination);
+          o.connect(g); g.connect(out);
           o.start(); o.stop(beep.ctx.currentTime + (dur || 0.08));
         } catch (e) { /* shh */ }
       };
@@ -985,7 +1078,24 @@
          seeking an <audio> element instead only works when the server supports
          byte ranges; without them every kill restarted at the first sound. */
       const spriteCache = new Map();
-      const audioCtx = () => { if (!beep.ctx) beep.ctx = new (window.AudioContext || window.webkitAudioContext)(); return beep.ctx; };
+      /* the files are mastered very hot and at different levels. bring the loudest
+         tenth of a second of every kill to the same quiet level before the volume. */
+      const KILL_LEVEL = 0.045;
+      const levelOf = (sprite, level) => {
+        sprite.gains = sprite.gains || [];
+        if (sprite.gains[level]) return sprite.gains[level];
+        const buffer = sprite.buffer, rate = buffer.sampleRate, size = Math.round(rate / 10), [start, end] = sprite.marks[level];
+        let loudest = 0;
+        for (let c = 0; c < buffer.numberOfChannels; c++) {
+          const data = buffer.getChannelData(c), last = Math.min(data.length, Math.round(end * rate));
+          for (let i = Math.round(start * rate); i < last; i += size) {
+            let sum = 0, n = 0;
+            for (let k = i; k < Math.min(i + size, last); k += 4) { sum += data[k] * data[k]; n++; }
+            if (n) loudest = Math.max(loudest, Math.sqrt(sum / n));
+          }
+        }
+        return (sprite.gains[level] = Math.min(1, KILL_LEVEL / Math.max(loudest, 0.001)));
+      };
       const spriteOf = (file, marks) => {
         const valid = Array.isArray(marks) && marks.length === 5 && marks.every((m) => Array.isArray(m) && m.length === 2 && m.every(Number.isFinite) && m[0] >= 0 && m[1] > m[0]);
         if (!valid || typeof file !== 'string' || !/^[\w .'()-]+\.(mp3|ogg|wav|m4a)$/i.test(file)) return null;
@@ -993,32 +1103,42 @@
           const sprite = { marks, buffer: null, source: null };
           fetch('assets/audio/' + encodeURIComponent(file)).then((r) => { if (!r.ok) throw new Error('missing'); return r.arrayBuffer(); })
             .then((bytes) => new Promise((resolve, reject) => audioCtx().decodeAudioData(bytes, resolve, reject)))
-            .then((buffer) => { sprite.buffer = buffer; }).catch(() => { spriteCache.delete(file); });
+            .then((buffer) => { sprite.buffer = buffer; if (sprite.sample) { sprite.sample = false; if (soundSet.sprite === sprite && (!playing || paused)) hitSound(1); } }).catch(() => { spriteCache.delete(file); });
           spriteCache.set(file, sprite);
         }
-        const sprite = spriteCache.get(file); sprite.marks = marks;
+        const sprite = spriteCache.get(file);
+        if (sprite.marks !== marks) { sprite.marks = marks; sprite.gains = null; }
         return sprite;
       };
-      const stopSprite = (sprite) => { if (sprite && sprite.source) { try { sprite.source.stop(); } catch (e) { /* shh */ } sprite.source = null; } };
+      /* a quick fade instead of a hard cut, which clicks */
+      const stopSprite = (sprite) => {
+        if (!sprite || !sprite.source) return;
+        try { sprite.gain.gain.setTargetAtTime(0, beep.ctx.currentTime, 0.012); sprite.source.stop(beep.ctx.currentTime + 0.06); } catch (e) { /* shh */ }
+        sprite.source = null;
+      };
       const pickSounds = (skin) => {
         const own = (soundBook.skinSounds && skin && soundBook.skinSounds[skin.name]) || {};
         const kills = Array.isArray(own.kills) ? own.kills : Array.isArray(soundBook.killSounds) ? soundBook.killSounds : [];
         const shared = soundBook.killSprite || {};
         stopSprite(soundSet.sprite);
-        soundSet = { shot: clipOf(own.shot || soundBook.shotSound), kills: kills.slice(0, 5).map(clipOf), sprite: spriteOf(own.killSprite, own.marks) || spriteOf(shared.file, shared.marks) };
+        /* the kill files are only fetched when the player asked for them */
+        const wanted = sound.hit === 'skin';
+        soundSet = { shot: clipOf(own.shot || soundBook.shotSound), kills: wanted ? kills.slice(0, 5).map(clipOf) : [], sprite: wanted ? spriteOf(own.killSprite, own.marks) || spriteOf(shared.file, shared.marks) : null };
       };
       (window.KixotDojoAssets || Promise.resolve({})).then((extra) => { soundBook = extra || {}; pickSounds(window.KixotSkin); }).catch(() => {});
       document.addEventListener('kixot:skin', (event) => pickSounds(event.detail));
       const shotSound = () => {
-        if (!soundSet.shot) return false;
+        if (!soundSet.shot || !loudness()) return false;
         /* a fresh copy per shot so fast taps overlap instead of cutting each other off */
-        try { const clip = soundSet.shot.cloneNode(); clip.volume = 0.7; const played = clip.play(); if (played) played.catch(() => {}); } catch (e) { return false; }
+        try { const clip = soundSet.shot.cloneNode(); clip.volume = Math.min(1, 0.2 * loudness()); const played = clip.play(); if (played) played.catch(() => {}); } catch (e) { return false; }
         return true;
       };
-      const killSound = (count) => {
+      const hitSound = (count) => {
+        if (!loudness()) return;
         /* first to fifth kill in order; every kill after the fifth keeps the ace
            sound until a miss sends the streak back to the first. */
         const level = Math.min(5, Math.max(1, count)) - 1;
+        if (sound.hit === 'soft') { beep(KILL_NOTES[level], 0.07, 'triangle', 0.075); return; }
         const sprite = soundSet.sprite;
         if (sprite && sprite.buffer) {
           try {
@@ -1027,20 +1147,19 @@
             stopSprite(sprite);
             const [start, end] = sprite.marks[level];
             const source = ctx.createBufferSource(), gain = ctx.createGain();
-            source.buffer = sprite.buffer; gain.gain.value = 0.8;
-            source.connect(gain); gain.connect(ctx.destination);
+            source.buffer = sprite.buffer; gain.gain.value = levelOf(sprite, level);
+            source.connect(gain); gain.connect(speaker());
             source.start(0, Math.min(start, sprite.buffer.duration - 0.05), Math.max(0.1, Math.min(end, sprite.buffer.duration) - start));
-            sprite.source = source;
+            sprite.source = source; sprite.gain = gain;
             return;
           } catch (e) { /* fall through to the chime */ }
         }
         const clip = soundSet.kills[level];
         if (clip) {
-          try { clip.currentTime = 0; const played = clip.play(); if (played) played.catch(() => {}); return; } catch (e) { /* fall through to the chime */ }
+          try { clip.currentTime = 0; clip.volume = Math.min(1, 0.2 * loudness()); const played = clip.play(); if (played) played.catch(() => {}); return; } catch (e) { /* fall through to the chime */ }
         }
         try {
-          if (!beep.ctx) beep.ctx = new (window.AudioContext || window.webkitAudioContext)();
-          const ctx = beep.ctx;
+          const ctx = audioCtx(), out = speaker();
           const tone = (freq, at, dur, vol, type) => {
             const o = ctx.createOscillator();
             const g = ctx.createGain();
@@ -1048,7 +1167,7 @@
             o.frequency.value = freq;
             g.gain.setValueAtTime(vol, ctx.currentTime + at);
             g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + dur);
-            o.connect(g); g.connect(ctx.destination);
+            o.connect(g); g.connect(out);
             o.start(ctx.currentTime + at); o.stop(ctx.currentTime + at + dur);
           };
           tone(KILL_NOTES[level], 0, 0.24, 0.075, 'triangle');
@@ -1056,6 +1175,33 @@
           if (level === 4) [1318.51, 1567.98, 2093].forEach((freq, i) => tone(freq, 0.09 * (i + 1), 0.34, 0.06, 'triangle'));
         } catch (e) { /* shh */ }
       };
+
+      const saveSound = () => { try { localStorage.setItem('kixot_sound', JSON.stringify({ version: 1, hit: sound.hit, volume: sound.volume })); } catch { /* this visit only */ } };
+      const showVolume = () => {
+        const label = sound.muted || sound.hit === 'off' ? 'off' : sound.volume;
+        $('#rngVol').value = $('#rngVolPause').value = sound.volume;
+        $('#valVol').textContent = $('#valVolPause').textContent = label;
+        $('#optSound').querySelectorAll('.opt').forEach((b) => b.classList.toggle('is-on', b.dataset.v === sound.hit));
+      };
+      const sampleSound = () => {
+        if ((playing && !paused) || counting) return;
+        if (beep.ctx && beep.ctx.state === 'suspended') beep.ctx.resume();
+        if (soundSet.sprite && !soundSet.sprite.buffer) soundSet.sprite.sample = true; /* plays once it has loaded */
+        else hitSound(1);
+      };
+      buildChips($('#optSound'), [['soft', 'soft'], ['skin', 'skin kill sounds'], ['off', 'off']], (v) => {
+        sound.hit = v; sound.muted = false;
+        saveSound(); applyVolume(); showVolume(); pickSounds(window.KixotSkin); sampleSound();
+      });
+      showVolume();
+      ['#rngVol', '#rngVolPause'].forEach((id) => {
+        $(id).addEventListener('input', () => {
+          sound.volume = parseInt($(id).value, 10); sound.muted = false;
+          if (sound.hit === 'off') sound.hit = 'soft'; /* moving the slider means they want to hear it */
+          applyVolume(); showVolume();
+        });
+        $(id).addEventListener('change', () => { saveSound(); sampleSound(); });
+      });
 
       const loop = (ts) => {
         if (document.hidden) { rafId = null; return; }
@@ -1071,7 +1217,11 @@
           gun.position.y = -0.34 + (reducedMotion ? 0 : Math.cos(t * 1.1) * 0.008);
           gun.position.z += (-0.62 - gun.position.z) * Math.min(1, dt * 9);
           gun.rotation.x += (0 - gun.rotation.x) * Math.min(1, dt * 8);
+          if (flash && flash.material.opacity > 0) flash.material.opacity = Math.max(0, flash.material.opacity - dt * 9);
         }
+
+        const live = playing && !paused && !counting && (isTouch || locked);
+        onBot = false;
 
         if (playing && !paused && !counting && (isTouch || locked)) { /* clock only runs with the mouse really locked (touch needs no lock), and never during the 3-2-1 */
           timeLeft -= dt;
@@ -1089,11 +1239,16 @@
               if (Math.abs(t.position.x) > 12.5) { u.vx *= -1; t.position.x = Math.sign(t.position.x) * 12.5; }
               u.wob += dt;
               t.position.y = 2.1 + Math.sin(u.wob * 0.8) * 0.9;
+              fireWait = Math.max(0, fireWait - dt);
               if (holding) {
                 camera.updateMatrixWorld(true);
+                t.updateMatrixWorld(true);
                 if (!raycaster) raycaster = new THREE.Raycaster();
                 raycaster.setFromCamera({ x: 0, y: 0 }, camera);
-                if (raycaster.intersectObject(t, false).length) {
+                const hit = raycaster.intersectObject(t, false)[0];
+                onBot = !!hit;
+                if (fireWait <= 0) { fireWait += FIRE_GAP; heldShot(hit); }
+                if (hit) {
                   onT += dt;
                   score += 140 * dt;
                   if (Math.abs(u.vx) < 5.4 * diff.track) u.vx *= 1 + 0.05 * dt;
@@ -1103,6 +1258,21 @@
             updateHud();
           }
         }
+
+        if (mode === 'track' && targets[0] && targets[0].userData.ring) {
+          const bot = targets[0], u = bot.userData;
+          u.lit += ((onBot ? 1 : 0) - u.lit) * Math.min(1, dt * (onBot ? 26 : 12));
+          bot.material.color.setScalar(0.42 + 0.58 * u.lit);
+          bot.material.emissiveIntensity = 0.12 + 2.6 * u.lit;
+          u.ring.visible = u.lit > 0.02;
+          u.ring.material.opacity = u.lit;
+          u.ring.scale.setScalar(u.r * (1.5 - 0.5 * u.lit));
+          u.ring.quaternion.copy(camera.quaternion);
+        }
+        /* tell the player to hold until they do, and again whenever they let go */
+        idleFor = live && mode === 'track' && !holding ? idleFor + dt : 0;
+        const nag = idleFor > (volley ? 0.35 : 0);
+        if (holdPrompt.__on !== nag) { holdPrompt.__on = nag; holdPrompt.classList.toggle('is-on', nag); }
 
         const dead = [];
         targets.forEach((t) => {
@@ -1136,7 +1306,10 @@
         resizeXhLayer();
         if (beep.ctx && beep.ctx.state === 'suspended') beep.ctx.resume();
         paused = false;
-        score = 0; hits = 0; shots = 0; streak = 0; bestStreak = 0; onT = 0; holding = false;
+        lockPending = false;
+        ovBtn.disabled = false;
+        ovDesc.textContent = howTo();
+        score = 0; hits = 0; shots = 0; streak = 0; bestStreak = 0; onT = 0; holding = false; fireWait = 0; volley = 0;
         runConfiguration = { sens: settings.sens, dpi: settings.dpi, difficulty: diff.short };
         runStarted = false;
         timeLeft = MODES[mode].dur;
@@ -1166,6 +1339,8 @@
 
         countdownTimer = setInterval(() => {
           if (document.hidden) return;
+          /* right after esc the browser can refuse the mouse for a second, so ask again */
+          if (!isTouch && !locked) safeLock();
           count--;
           if (count > 0) { ovBig.textContent = count; beep(520, 0.09, 'square', 0.05); }
           else {
@@ -1196,8 +1371,7 @@
             lastT = performance.now();
             markDrillStarted();
             updateHud();
-            rangeNote.textContent = isTouch ? 'drag to aim · tap to shoot'
-              : (mode === 'track' ? 'HOLD left mouse on the bot · esc to pause' : 'aiming · click to shoot · esc to pause');
+            rangeNote.textContent = liveNote();
           }
         }, 700);
       };
@@ -1235,12 +1409,12 @@
 
       const resumeRun = () => {
         if (!paused) return;
-        if (isTouch) {
+        if (isTouch || locked) {
           paused = false;
           playing = true;
           lastT = performance.now();
           overlay.classList.add('is-hidden');
-          rangeNote.textContent = mode === 'track' ? 'HOLD left mouse on the bot · esc to pause' : 'aiming · click to shoot · esc to pause';
+          rangeNote.textContent = liveNote();
           syncModeButtons();
           markDrillStarted();
           return;
@@ -1264,7 +1438,16 @@
         }, 1600);
       };
 
-      /* Modes change only through a choice made outside an unfinished drill. */
+      $('#ovRestart').addEventListener('click', () => {
+        if (!paused) return;
+        lockPending = false;
+        start();
+      });
+      document.querySelectorAll('[data-pause-mode]').forEach((b) => b.addEventListener('click', () => {
+        document.querySelector('.mode-btn[data-mode="' + b.dataset.pauseMode + '"]').click();
+      }));
+
+      /* Modes change only between runs or from the pause screen. */
       const runNextExercise = (m) => {
         const b = document.querySelector('.mode-btn[data-mode="' + m + '"]');
         if (b && !b.disabled) b.click();
@@ -1308,7 +1491,7 @@
         ovRank.src = TIER + '/' + rank.tier + '-largeicon.png';
         ovRank.classList.add('is-showing');
         ovMsg.textContent = rank.name + ' pace · ' + rank.pun;
-        ovDesc.textContent = s.acc + '% accuracy · best streak ' + s.streak + ' · ' + diff.short + ' difficulty';
+        ovDesc.textContent = (mode === 'track' ? s.acc + '% time on bot' : s.acc + '% accuracy · best streak ' + s.streak) + ' · ' + diff.short + ' difficulty';
 
         const done = ['flick', 'precision', 'track'].filter((k) => stats[k]).length;
         /* guided session: only a run of the step's own mode advances the workout.
@@ -1486,7 +1669,7 @@
       /* ================= mode buttons ================= */
       document.querySelectorAll('.mode-btn').forEach((b) => {
         b.addEventListener('click', () => {
-          if (playing || counting) return;
+          if ((playing && !paused) || counting) return;
           /* switching exercises from the pause menu drops the current run. say so,
              so nobody wonders where their score went */
           const dropped = playing && paused;
@@ -1499,7 +1682,7 @@
           holding = false;
           if (!isTouch && locked) document.exitPointerLock();
           ovTitle.innerHTML = '<span class="accent">' + MODES[mode].name[0] + '</span> ' + MODES[mode].name[1];
-          ovDesc.textContent = '';
+          ovDesc.textContent = howTo();
           ovBig.classList.remove('is-showing');
           ovRank.classList.remove('is-showing');
           ovMsg.textContent = dropped ? 'switched exercise · that run is gone' : '';
@@ -1533,10 +1716,7 @@
       document.addEventListener('pointerlockchange', () => {
         const wasLocked = locked;
         locked = document.pointerLockElement === canvas3d;
-        rangeNote.textContent = locked ? (mode === 'track' ? 'aiming · HOLD left mouse on the bot · esc to pause'
-                                                       : 'aiming · click to shoot · esc to pause')
-          : isTouch ? 'drag to aim · tap to shoot'
-          : 'click the range to lock in';
+        rangeNote.textContent = locked || isTouch ? liveNote() : 'click the range to lock in';
         /* a resume waits for this exact moment: lock landed -> NOW unpause */
         if (lockPending && locked) {
           lockPending = false;
@@ -1590,13 +1770,15 @@
         pitch -= my * radPerCount;
         clampPitch();
         camera.rotation.set(pitch, yaw, 0);
+        /* a button already down when the lock landed counts as holding */
+        if (mode === 'track') holding = (e.buttons & 1) === 1;
       });
 
       document.addEventListener('mousedown', (e) => {
         if (!locked) return;
-        if (e.button === 0) { holding = true; shoot(); if (gun && !reducedMotion) gun.position.z = -0.5; }
+        if (e.button === 0) { holding = true; shoot(); if (gun && !reducedMotion && mode !== 'track') gun.position.z = -0.5; }
       });
-      document.addEventListener('mouseup', () => { holding = false; });
+      document.addEventListener('mouseup', (e) => { if (e.button === 0) holding = false; });
 
       document.addEventListener('keydown', (e) => {
         /* escape always pauses a live run. when the pointer is locked the browser
@@ -1618,6 +1800,11 @@
         }
         if (e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
         if ((e.key === 'r' || e.key === 'R') && locked && !playing) start();
+        if ((e.key === 'm' || e.key === 'M') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && (playing || counting)) {
+          sound.muted = !sound.muted;
+          applyVolume(); showVolume();
+          if (playing && !paused) rangeNote.textContent = liveNote();
+        }
         /* fullscreen from inside a run, keyboard-first: F flips it without breaking the lock */
         if ((e.key === 'f' || e.key === 'F') && !e.repeat) {
           if (document.fullscreenElement) document.exitFullscreen();
@@ -1655,13 +1842,13 @@
       canvas3d.addEventListener('touchstart', (e) => {
         if (!threeReady) { loadThree().then(() => { threeReady = true; init3d(); }).catch(() => {}); return; }
         if (!renderer) init3d();
-        const t = e.touches[0];
+        const t = e.targetTouches[0];
         touchAim = { x: t.clientX, y: t.clientY };
         e.preventDefault();
       }, { passive: false });
       canvas3d.addEventListener('touchmove', (e) => {
         if (!touchAim) return;
-        const t = e.touches[0];
+        const t = e.targetTouches[0];
         const dx = t.clientX - touchAim.x, dy = t.clientY - touchAim.y;
         touchAim = { x: t.clientX, y: t.clientY };
         /* same valorant scaling as desktop (deg per raw count), with a finger damping
@@ -1675,14 +1862,17 @@
       }, { passive: false });
       canvas3d.addEventListener('touchend', () => { touchAim = null; }, { passive: true });
 
-      fireBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (playing) { holding = true; shoot(); setTimeout(() => { holding = false; }, 90); }
+      fireBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (playing) { holding = true; shoot(); }
       });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach((name) => fireBtn.addEventListener(name, () => { holding = false; }));
+      fireBtn.addEventListener('contextmenu', (e) => e.preventDefault());
 
       if (isTouch) {
         fireBtn.style.display = 'grid';
-        rangeNote.textContent = 'drag to aim · tap to shoot';
+        rangeNote.textContent = liveNote();
+        holdPrompt.textContent = 'hold fire';
       } else {
         rangeNote.textContent = 'click the range to lock in';
       }
@@ -1843,6 +2033,8 @@
         start, shoot, spawnTarget, end, pause: pauseRun, resume: resumeRun,
         get state() { return { playing, paused, locked, counting, mode, timeLeft, score }; },
         get stats() { return stats; },
+        get fire() { return { holding, onBot, volley, onT, prompt: !!holdPrompt.__on }; },
+        get sound() { return { ...sound, level: loudness() }; },
         get playing() { return playing; },
         get score() { return score; },
         get diff() { return diff; },
