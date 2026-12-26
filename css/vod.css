@@ -155,6 +155,10 @@ li:hover > .row .row__tools, .row__tools:focus-within { opacity: 1; }
 .screen__hud { position: absolute; top: 0; left: 0; width: 100%; height: 18%; border-bottom: 1px dashed #fff; touch-action: none; cursor: crosshair; }
 .screen__empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 20px; text-align: center; font-size: 14px; color: #b9b9b9; overflow-wrap: anywhere; }
 .screen__empty .panel-btn { min-height: 42px; padding-inline: 20px; }
+.screen__remove { position: absolute; z-index: 2; top: 10px; right: 10px; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; font: inherit; font-size: 13px; color: #fff; background: rgba(0, 0, 0, .78); border: 1px solid rgba(255, 255, 255, .35); cursor: pointer; }
+.screen__remove[hidden] { display: none; }
+@media (max-width: 700px), (max-height: 500px) { .screen__remove { width: 40px; min-height: 40px; padding: 0; justify-content: center; } .screen__remove span { display: none; } }
+.screen__remove:hover, .screen__remove:focus-visible { color: #000; background: #fff; }
 .studio .vod-draw-text { position: absolute; z-index: 2; width: 320px; padding: 0; font-weight: 700; line-height: 1.1; background: rgba(0, 0, 0, .55); border: 0; outline: 1px dashed currentColor; outline-offset: 4px; }
 
 .studio__bar { grid-area: bar; min-width: 0; padding: 0 16px 8px; border-top: 1px solid var(--line); }

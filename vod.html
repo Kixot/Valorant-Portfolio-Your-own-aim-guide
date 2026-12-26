@@ -114,7 +114,7 @@
       <div class="ink-set">
         <button type="button" class="ink-btn" id="inkUndo" aria-label="Undo" title="Undo (Ctrl+Z)"><svg class="ico" aria-hidden="true"><use href="#i-undo"/></svg></button>
         <button type="button" class="ink-btn" id="inkRedo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><svg class="ico" aria-hidden="true"><use href="#i-redo"/></svg></button>
-        <button type="button" class="ink-btn" id="inkClear" aria-label="Clear this drawing" title="Clear this drawing"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        <button type="button" class="ink-btn" id="inkClear" aria-label="Remove this drawing" title="Remove this drawing (Delete)"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg></button>
         <button type="button" class="ink-btn" id="inkSave" aria-label="Save this frame as a picture" title="Save this frame as a picture"><svg class="ico" aria-hidden="true"><use href="#i-camera"/></svg></button>
       </div>
     </div>
@@ -174,7 +174,7 @@
         <div id="manualShare" hidden><label for="shareText">Copy my notes</label><textarea id="shareText" rows="8" readonly></textarea><button class="panel-btn" id="closeShare" type="button">Close</button></div>
         <p class="panel__status" data-vod-storage role="status"></p>
         <details class="keys"><summary>Shortcuts</summary><dl>
-          <dt>Space</dt><dd>play or pause</dd><dt>Left, Right</dt><dd>5 seconds</dd><dt>, .</dt><dd>one frame</dd><dt>[ ]</dt><dd>last or next round</dd><dt>T</dt><dd>tag a mistake</dd><dt>K</dt><dd>mark a point</dd><dt>V P L A C B W E</dt><dd>drawing tools</dd><dt>Ctrl+Z</dt><dd>undo a drawing</dd><dt>M</dt><dd>mute</dd><dt>F</dt><dd>fullscreen</dd>
+          <dt>Space</dt><dd>play or pause</dd><dt>Left, Right</dt><dd>5 seconds</dd><dt>, .</dt><dd>one frame</dd><dt>[ ]</dt><dd>last or next round</dd><dt>T</dt><dd>tag a mistake</dd><dt>K</dt><dd>mark a point</dd><dt>Delete</dt><dd>remove the drawing</dd><dt>V P L A C B W E</dt><dd>drawing tools</dd><dt>Ctrl+Z</dt><dd>undo a drawing</dd><dt>M</dt><dd>mute</dd><dt>F</dt><dd>fullscreen</dd>
         </dl></details>
       </section>
     </div>
@@ -183,6 +183,7 @@
         <video id="localPlayer" playsinline preload="metadata" hidden></video>
         <canvas id="inkCanvas" class="screen__ink"></canvas>
         <canvas id="hudPreview" class="screen__hud" aria-label="HUD boxes on the video" hidden></canvas>
+        <button type="button" class="screen__remove" id="inkRemove" aria-label="Remove drawing" title="Remove this drawing (Delete)" hidden><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg><span>Remove drawing</span></button>
         <div id="playerEmpty" class="screen__empty"><p id="emptyText">Loading your video.</p><button type="button" class="panel-btn panel-btn--solid" id="emptyChoose" hidden>Choose the video</button></div>
       </div>
     </div>

@@ -4,7 +4,7 @@
 (() => {
   'use strict';
   const { COLORS } = window.KixotVodCore;
-  const UNIT = 10000, HOLD = 3, FADE = .4, NEAR = .02, MAX_POINTS = 600;
+  const UNIT = 10000, HOLD = 1.2, FADE = .3, NEAR = .02, MAX_POINTS = 600;
   const WIDTHS = [.0026, .0048, .0085], FONTS = [.02, .03, .044];
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
   const strokeWidth = (item, w) => Math.max(1.5, WIDTHS[item.size - 1] * w);
@@ -71,22 +71,24 @@
     return list;
   };
 
-  // options: canvas, holder, items(), time(), playing(), begin(), change(next, time), uid()
+  // options: canvas, holder, items(), time(), playing(), begin(), change(next, time), uid(), shown(group)
   const create = options => {
     const { canvas, holder } = options, ctx = canvas.getContext('2d');
-    let tool = 'pointer', color = 0, size = 2, live = null, pointer = null, wiped = null, hover = null, editor = null, kept = null, painted = '';
+    let tool = 'pointer', color = 0, size = 2, live = null, pointer = null, wiped = null, hover = null, editor = null, kept = null, from = null, painted = '';
     const box = () => ({ w: canvas.clientWidth || 1, h: canvas.clientHeight || 1 });
     const drawing = () => tool !== 'pointer';
-    // While playing, a drawing stays up for three seconds. When paused it belongs
-    // to its own frame, unless the video was paused with it already on screen.
+    // A drawing belongs to its own frame, so it leaves as soon as the video plays on.
+    // Playing up to it from earlier flashes it, and pausing then keeps it up.
     const visible = () => {
       const time = options.time(); if (time === null) return null;
       const list = groups(options.items());
       if (options.playing()) {
-        const group = list.filter(entry => entry.time <= time + NEAR && time < entry.time + HOLD).at(-1);
+        if (from === null) from = time;
+        const group = list.filter(entry => entry.time > from + NEAR && entry.time <= time + NEAR && time < entry.time + HOLD).at(-1);
         kept = group ? group.time : null;
         return group ? { ...group, alpha: clamp((group.time + HOLD - time) / FADE, 0, 1) } : null;
       }
+      from = null;
       const exact = list.find(entry => Math.abs(entry.time - time) <= NEAR) || (kept !== null && list.find(entry => Math.abs(entry.time - kept) <= NEAR));
       return exact ? { ...exact, alpha: 1 } : null;
     };
@@ -100,7 +102,7 @@
       const { w, h } = box(), scale = Math.min(2, devicePixelRatio || 1), width = Math.round(w * scale), height = Math.round(h * scale);
       const group = visible(), signature = [width, height, group?.time, group?.alpha, group?.items.length].join();
       if (!force && !live && signature === painted) return;
-      painted = signature;
+      painted = signature; options.shown(live ? null : group);
       if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
       ctx.setTransform(scale, 0, 0, scale, 0, 0); ctx.clearRect(0, 0, w, h); paint(ctx, w, h);
     };
@@ -186,8 +188,8 @@
       setTool(next) { closeEditor(true); drop(); tool = next; canvas.classList.toggle('is-drawing', drawing()); },
       setStyle(next) { if (next.color !== undefined) color = next.color; if (next.size !== undefined) size = next.size; },
       // A jump shows only what was drawn on that exact frame.
-      jumped() { kept = null; },
-      reset() { closeEditor(false); kept = null; drop(); },
+      jumped() { kept = from = null; },
+      reset() { closeEditor(false); kept = from = null; drop(); },
       frame(target, w, h) { paint(target, w, h, true); }
     });
   };

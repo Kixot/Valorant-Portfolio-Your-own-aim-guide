@@ -7,7 +7,7 @@
   const reviews = new Map(), files = new Map(), damaged = new Set();
   const studio = $('studio'), local = $('localPlayer'), seekBar = $('seekBar');
   let current = null, token = 0, objectUrl = null, loaded = false, localDuration = 0;
-  let analysisTask = null, tool = 'pointer', panel = null, playAfterTag = false, frameLength = 1 / 30, statusTimer = 0;
+  let analysisTask = null, foundSoFar = null, tool = 'pointer', panel = null, playAfterTag = false, frameLength = 1 / 30, statusTimer = 0;
   let past = [], future = [], editing = false;
   const analysisTried = new Set();
   const each = (selector, action) => document.querySelectorAll(selector).forEach(action);
@@ -72,6 +72,7 @@
   const layer = ink.create({
     canvas: $('inkCanvas'), holder: $('screen'), uid,
     items: () => current?.drawings || [], time: () => adapter.currentTime(), playing: () => loaded && !local.paused,
+    shown: group => { $('inkRemove').hidden = !group || !local.paused; },
     begin() { if (!loaded) return false; if (current.drawings.length >= 2000) { message('Drawing limit reached. Clear some first.'); return false; } adapter.pause(); return true; },
     change: (next, time) => changeDrawings(next, time)
   });
@@ -92,7 +93,9 @@
   };
   const skip = amount => { if (loaded) adapter.seek(Math.min(adapter.duration(), Math.max(0, local.currentTime + amount))); };
   const stepFrame = direction => { if (!loaded) return; adapter.pause(); skip(direction * frameLength); };
-  const sortedRounds = () => [...(current?.detectedRounds || [])].sort((a, b) => a.start - b.start);
+  const removeShown = () => { const group = layer.visible(); if (!group) { message('Nothing is drawn on this frame.'); return; } changeDrawings(current.drawings.filter(item => !group.items.includes(item)), group.time); message('Drawing removed. Undo brings it back.'); };
+  // While a scan runs, the rounds found so far are shown but not saved yet.
+  const sortedRounds = () => [...(foundSoFar || current?.detectedRounds || [])].sort((a, b) => a.start - b.start);
   const jumpRound = direction => {
     const time = adapter.currentTime(), list = sortedRounds(); if (time === null || !list.length) return;
     const target = direction > 0 ? list.find(item => item.start > time + .25) : list.filter(item => item.start < time - 1.5).at(-1);
@@ -187,7 +190,7 @@
   const syncControls = () => {
     ['markRound', 'tagMistake', 'playToggle', 'back5', 'next5', 'frameBack', 'frameNext', 'seekBar', 'saveFrame', 'inkSave'].forEach(id => { $(id).disabled = !loaded; });
     each('[data-tool]:not([data-tool="pointer"])', node => { node.disabled = !loaded; });
-    const rounds = !!current?.detectedRounds.length; $('prevRound').disabled = $('nextRound').disabled = !loaded || !rounds;
+    const rounds = !!sortedRounds().length; $('prevRound').disabled = $('nextRound').disabled = !loaded || !rounds;
     $('inkUndo').disabled = !past.length; $('inkRedo').disabled = !future.length;
     $('cancelRoundAnalysis').hidden = !analysisTask; $('scanAgain').hidden = !loaded || !!analysisTask; $('scanBar').hidden = !analysisTask;
     $('hudOptions').hidden = !loaded; $('activeVideo').textContent = current ? name(current) : ''; $('activeVideo').title = $('activeVideo').textContent;
@@ -276,7 +279,7 @@
       const go = button(undefined, () => adapter.seek(item.start), 'row__go'), count = tagsBetween(item.start, list[index + 1]?.start ?? Infinity);
       go.append(element('b', String(item.round)), element('time', core.stamp(item.start)), element('small', count ? count + (count === 1 ? ' tag' : ' tags') : ''));
       go.title = 'Round ' + item.round + ', ' + core.stamp(item.start) + ' to ' + core.stamp(item.end) + '. ' + item.evidence; go.setAttribute('aria-label', 'Jump to round ' + item.round + ' at ' + core.stamp(item.start));
-      tools.append(iconButton('pen', 'Edit round ' + item.round, () => {
+      if (!foundSoFar) tools.append(iconButton('pen', 'Edit round ' + item.round, () => {
         const start = input(clock(item.start)), end = input(clock(item.end));
         editForm(row, [field('Round ' + item.round + ' starts', start), field('Ends', end)], () => {
           const first = readTime(start), last = first === null ? null : readTime(end); if (last === null) return false;
@@ -354,11 +357,13 @@
 
   /* ---------- round detection ---------- */
   const railLabel = text => { const node = document.querySelector('[data-panel="rounds"] span'); if (node.textContent !== text) node.textContent = text; };
-  const stopAnalysis = retry => { if (analysisTask && retry) analysisTried.delete(current?.key); analysisTask?.abort(); analysisTask = null; railLabel('rounds'); };
+  const stopAnalysis = retry => { if (analysisTask && retry) analysisTried.delete(current?.key); analysisTask?.abort(); analysisTask = foundSoFar = null; railLabel('rounds'); };
+  // Rounds saved by the earlier scan, which skipped any round with an unclear reading.
+  const outdated = list => list.some(item => item.evidence.startsWith('Observed buy-to-live'));
   const startAnalysis = async automatic => {
     if (!loaded || !current || analysisTask || current.source.type !== 'file') return;
     const key = current.key, expected = token;
-    if (automatic && (current.detectedRounds.length || analysisTried.has(key))) return;
+    if (automatic && ((current.detectedRounds.length && !outdated(current.detectedRounds)) || analysisTried.has(key))) return;
     if (!automatic && current.detectedRounds.length && !confirmAction('Replace the detected round timestamps? Your tags and drawings stay saved.')) return;
     analysisTried.add(key); $('hudOptions').open = false;
     const task = new AbortController(); analysisTask = task; syncControls(); if (!editing) renderDetectedRounds();
@@ -379,7 +384,8 @@
       const duration = adapter.duration();
       if (!Number.isFinite(duration) || duration <= 0) throw new Error('This recording has no length yet. Wait a moment, then scan again.');
       let scanStarted = null;
-      const rounds = await window.KixotHudAnalysis.scan({ src: objectUrl, duration, boxes: window.KixotHudSettings.getBoxes(), signal: task.signal,
+      const rounds = await window.KixotHudAnalysis.scan({ src: objectUrl, duration, boxes: window.KixotHudSettings.getBoxes(), signal: task.signal, busy: () => !local.paused,
+        partial: rounds => { if (analysisTask !== task || !rounds.length || current.detectedRounds.length) return; foundSoFar = core.validateDetectedRounds(rounds); if (!editing) renderDetectedRounds(); renderMarks(); syncControls(); sync(); },
         progress: fraction => {
           if (analysisTask !== task) return;
           if (scanStarted === null) scanStarted = performance.now();
@@ -389,14 +395,18 @@
           setPhase('Finding your rounds: ' + percent + '.');
         } });
       if (expected !== token || current?.key !== key || task.signal.aborted) return;
-      const validated = core.validateDetectedRounds(rounds); analysisTask = null;
-      if (validated.length) { current.detectedRounds = validated; save(); }
-      $('roundAnalysisStatus').textContent = validated.length ? validated.length + (validated.length === 1 ? ' round' : ' rounds') + ' found. Click one to jump to it, or fix its time with the pencil.' : 'No full rounds found. If this video has whole rounds, adjust the HUD boxes below, then scan again.';
+      const validated = core.validateDetectedRounds(rounds), before = current.detectedRounds; analysisTask = foundSoFar = null;
+      if (validated.length && !(automatic && before.length > validated.length)) {
+        // A time you fixed by hand beats a scanned one.
+        current.detectedRounds = automatic ? validated.map(item => { const mine = before.find(other => other.confirmed && other.map === item.map && other.round === item.round); return mine ? { ...item, start: mine.start, end: mine.end, confirmed: true } : item; }) : validated; save();
+      }
+      const missed = validated.flatMap((item, index) => { const last = validated[index - 1]; return last && last.map === item.map ? Array.from({ length: Math.max(0, item.round - last.round - 1) }, (_, i) => last.round + 1 + i) : []; });
+      $('roundAnalysisStatus').textContent = validated.length ? validated.length + (validated.length === 1 ? ' round' : ' rounds') + ' found.' + (missed.length ? ' Could not read round ' + missed.join(', ') + '.' : '') + ' Click one to jump to it, or fix its time with the pencil.' : 'No rounds found. If this video has rounds, adjust the HUD boxes below, then scan again.';
     } catch (error) {
       if (expected === token && error.name !== 'AbortError') $('roundAnalysisStatus').textContent = error.message;
     } finally {
       clearInterval(elapsedTimer);
-      if (analysisTask === task) analysisTask = null;
+      if (analysisTask === task) analysisTask = foundSoFar = null;
       if (!analysisTask) railLabel('rounds');
       if (current && !editing) renderDetectedRounds();
       syncControls(); if (current) { renderMarks(); sync(); }
@@ -479,8 +489,11 @@
   const clicks = {
     closeStudio, tagMistake: openTag, markRound: markPoint, cancelMistake: closeTag, playToggle: togglePlay, back5: () => skip(-5), next5: () => skip(5), frameBack: () => stepFrame(-1), frameNext: () => stepFrame(1),
     prevRound: () => jumpRound(-1), nextRound: () => jumpRound(1), muteToggle: toggleMute, fullToggle: toggleFull, inkUndo: () => travel(past, future), inkRedo: () => travel(future, past), inkSave: saveFrame, saveFrame,
-    inkClear: () => { const group = layer.visible(); if (!group) { message('Nothing is drawn on this frame.'); return; } changeDrawings(current.drawings.filter(item => !group.items.includes(item)), group.time); message('Drawing cleared. Undo brings it back.'); },
-    cancelRoundAnalysis: () => { stopAnalysis(); render(); $('roundAnalysisStatus').textContent = 'Stopped looking for rounds.'; }, scanAgain: () => startAnalysis(false),
+    inkClear: removeShown, inkRemove: removeShown,
+    cancelRoundAnalysis: () => {
+      const found = foundSoFar; stopAnalysis(); if (found?.length && !current.detectedRounds.length) { current.detectedRounds = found; save(); }
+      render(); $('roundAnalysisStatus').textContent = 'Stopped looking for rounds.';
+    }, scanAgain: () => startAnalysis(false),
     exportReviewText: () => { if (current) download(core.reviewText(current), current.source.type); }, deleteReview: () => { if (current) deleteSaved(current); }, closeShare: () => { $('manualShare').hidden = true; },
     exportAllReviews: () => download([...reviews.values()].sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated)).map(review => core.reviewText(review)).join('\n\n' + '='.repeat(40) + '\n\n'))
   };
@@ -511,6 +524,7 @@
     }
     if (event.altKey) return;
     if (event.code === 'Space') { if (event.target.closest?.('button, a, summary, [type="radio"]')) return; run(() => { if (!event.repeat) togglePlay(); }); return; }
+    if ((key === 'delete' || key === 'backspace') && layer.visible()) { run(removeShown); return; }
     if (key === 'escape') { if (tool !== 'pointer') run(() => setTool('pointer')); return; }
     if ((key === 'arrowleft' || key === 'arrowright') && event.target.id !== 'volume' && event.target.type !== 'radio') { run(() => skip((key === 'arrowleft' ? -1 : 1) * (event.shiftKey ? 1 : 5))); return; }
     if (event.repeat && ![',', '.'].includes(key)) return;
