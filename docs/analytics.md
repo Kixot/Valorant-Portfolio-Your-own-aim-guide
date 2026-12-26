@@ -36,6 +36,8 @@ This measures users reaching each step, not a unique drill-by-drill session iden
 
 ## Events and privacy
 
+Page views carry two things about where a visit came from: `utm_source`, `utm_medium`, `utm_campaign` and `utm_content` from the link (letters, numbers, `-` and `_`, up to 40 characters), and the referring site's address without its page or query. Any other query text is dropped. See them in GA4 under **Reports > Acquisition > Traffic acquisition**.
+
 The site's custom event allowlist is `dojo_opened`, `drill_started`, `drill_completed`, `video_loaded`, `round_marked`, `mistake_tag_added`, `review_exported`. Custom parameters are restricted to allowed values for `drill_mode`, `difficulty`, `video_source`, `mistake_type`. `round_marked` records a successfully added custom point; detected rounds do not send analytics events.
 
 Riot IDs, personal names, notes, file names and video links are not event parameters. Page locations omit queries and fragments; page referrers are empty. Sharing and exported reviews are local actions and may contain the user's own notes and source information. Separately, the user can send a selected recording to Google for round analysis. GA's standard session and first-visit bookkeeping is managed by GA itself if configured.

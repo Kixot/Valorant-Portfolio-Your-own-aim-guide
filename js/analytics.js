@@ -13,7 +13,16 @@
   let initialized = false, loading = false, viewed = false, dojoSent = false, queue = [];
   const accepted = () => validId;
   const send = (...args) => { try { window.gtag?.(...args); } catch {} };
-  const safePage = location.origin + location.pathname;
+  // Where a visit came from: only the campaign tags on our own shared links, and
+  // only the other site's address without its page. Everything else is dropped.
+  const campaign = new URLSearchParams();
+  for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content']) {
+    const value = new URLSearchParams(location.search).get(key);
+    if (value && /^[a-z0-9_-]{1,40}$/i.test(value)) campaign.set(key, value.toLowerCase());
+  }
+  const safePage = location.origin + location.pathname + (campaign.toString() ? '?' + campaign : '');
+  let safeReferrer = '';
+  try { const from = new URL(document.referrer); if (/^https?:$/.test(from.protocol) && from.origin !== location.origin) safeReferrer = from.origin + '/'; } catch {}
   const track = (event, parameters = {}) => {
     if (!accepted() || !events.has(event)) return;
     if (event === 'dojo_opened') { if (dojoSent) return; dojoSent = true; }
@@ -40,9 +49,9 @@
       send('consent', 'default', { analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });
       send('js', new Date());
       send('config', GA_MEASUREMENT_ID, { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false,
-        page_location: safePage, page_referrer: '', page_title: document.title });
+        page_location: safePage, page_referrer: safeReferrer, page_title: document.title });
       initialized = true;
-      if (!viewed) { viewed = true; send('event', 'page_view', { page_location: safePage, page_referrer: '', page_title: document.title }); }
+      if (!viewed) { viewed = true; send('event', 'page_view', { page_location: safePage, page_referrer: safeReferrer, page_title: document.title }); }
       for (const [name, params] of queue) send('event', name, params);
       queue = [];
       if (window.__range) track('dojo_opened');
