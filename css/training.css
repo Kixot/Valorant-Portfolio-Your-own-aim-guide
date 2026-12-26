@@ -217,8 +217,13 @@
     .session-banner.is-on { display: block; }
 
     /* tracking: says what to do in the middle of the screen until the player holds fire */
-    .hold-prompt { position: absolute; left: 50%; top: 64%; transform: translate(-50%, 8px); z-index: 6; padding: 12px 22px; background: #ffffff; color: #000000; font-weight: 700; font-size: clamp(15px, 1.7vw, 20px); letter-spacing: 0.02em; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.14s, transform 0.14s; }
+    .hold-prompt { position: absolute; left: 50%; top: 65%; transform: translate(-50%, 6px); z-index: 6; display: flex; align-items: center; gap: 14px; padding: 13px 22px 13px 18px; background: rgba(6, 6, 6, 0.72); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.2); color: #ffffff; font-weight: 600; font-size: 15px; letter-spacing: 0.01em; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.2s ease, transform 0.2s ease; }
     .hold-prompt.is-on { opacity: 1; transform: translate(-50%, 0); }
+    .hold-prompt svg { display: block; flex: none; }
+    .hold-prompt__touch, .hold-prompt.is-touch .hold-prompt__mouse { display: none !important; }
+    .hold-prompt.is-touch .hold-prompt__touch { display: block !important; }
+    .hold-prompt.is-on .hold-prompt__press { animation: hold-press 1.5s ease-in-out infinite; }
+    @keyframes hold-press { 0%, 100% { opacity: 0.2; } 35%, 75% { opacity: 1; } }
 
     .range-note { position: absolute; bottom: 12px; left: 14px; font-size: 11.5px; font-weight: 500; color: var(--muted); background: rgba(0, 0, 0, 0.65); padding: 5px 10px; z-index: 6; }
 

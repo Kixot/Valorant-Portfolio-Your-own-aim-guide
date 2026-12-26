@@ -240,7 +240,11 @@
             <div class="hud-chip"><span id="hudStreakLabel">streak</span><b id="hudStreak">0</b></div>
             <div class="session-banner" id="sessionBanner"></div>
           </div>
-          <div class="hold-prompt" id="holdPrompt" aria-hidden="true">hold left mouse</div>
+          <div class="hold-prompt" id="holdPrompt" aria-hidden="true">
+            <svg class="hold-prompt__mouse" viewBox="0 0 24 34" width="20" height="28" fill="none"><path class="hold-prompt__press" d="M11.2 1.8v11.4H1.8v-2C1.8 6 6 1.8 11.2 1.8Z" fill="#fff"/><rect x="1" y="1" width="22" height="32" rx="11" stroke="#fff" stroke-width="1.5"/><path d="M12 1v13M1 14h22" stroke="#fff" stroke-width="1.5"/></svg>
+            <svg class="hold-prompt__touch" viewBox="0 0 28 28" width="24" height="24" fill="none"><circle cx="14" cy="14" r="13" stroke="#fff" stroke-width="1.5"/><circle class="hold-prompt__press" cx="14" cy="14" r="8" fill="#fff"/></svg>
+            <span>hold left click</span>
+          </div>
           <div class="range-note" id="rangeNote">click the range to lock in</div>
           <div class="range-overlay" id="overlay">
             <label class="ov-vol">volume<input type="range" id="rngVolPause" min="0" max="100" value="50" /><b id="valVolPause">50</b></label>

@@ -48,7 +48,7 @@ VOD round detection starts by itself when a video is ready; there is no Analyze 
 
 All Dojo sound goes through one volume setting (Advanced settings, the pause screen, or `M` to mute mid-run), saved locally as `kixot_sound`. The default is `soft`: short quiet hit ticks. `skin kill sounds` plays the picked skin's kill sounds, first to fifth and then the ace until a miss, with every clip brought to the same level first. `off` is silent.
 
-Tracking fires for as long as the left mouse button (or the on-screen fire button) is held. The bot is grey until it is being hit, then turns white with a ring, and a prompt says to hold whenever the button is up. Pausing opens restart and the other exercises; both drop the unfinished run.
+Tracking fires for as long as the left mouse button (or the on-screen fire button) is held. The bot is grey until it is being hit, then lights up and glows, and a prompt says to hold whenever the button is up. Pausing opens restart and the other exercises; both drop the unfinished run.
 
 Range sounds are optional files in `assets/audio/`, listed in `assets/dojo-assets.json`: `shotSound` plays on every shot, `killSounds` on the first to fifth kill, and `skinSounds[skin name] = { shot, kills }` overrides both for one skin. With no files the range uses generated sounds; no game audio is bundled. The skin panel reports whether a skin's 3D model loaded.
 

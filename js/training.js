@@ -529,7 +529,7 @@
       const MODES = {
         flick:     { name: ['FLICK', 'RANGE'],     desc: 'bring out your inner you.', dur: 30, field: 3, size: 0.55 },
         precision: { name: ['PRECISION', 'RANGE'], desc: 'bring out your inner you.', dur: 30, field: 3, size: 0.3 },
-        track:     { name: ['TRACKING', 'RANGE'],  desc: 'bring out your inner you.', dur: 30, field: 1, size: 0.6, how: 'hold left mouse and stay on the bot', howTouch: 'hold fire and stay on the bot' }
+        track:     { name: ['TRACKING', 'RANGE'],  desc: 'bring out your inner you.', dur: 30, field: 1, size: 0.6, how: 'hold left click and stay on the bot', howTouch: 'hold fire and stay on the bot' }
       };
 
       const canvas3d = $('#range3d');
@@ -578,7 +578,7 @@
       const howTo = () => (isTouch ? MODES[mode].howTouch : MODES[mode].how) || '';
       const liveNote = () => (isTouch
         ? (mode === 'track' ? 'drag to aim · hold fire on the bot' : 'drag to aim · tap fire to shoot')
-        : (mode === 'track' ? 'hold left mouse on the bot' : 'click to shoot') + ' · esc to pause · m to ' + (sound.muted ? 'unmute' : 'mute'));
+        : (mode === 'track' ? 'hold left click on the bot' : 'click to shoot') + ' · esc to pause · m to ' + (sound.muted ? 'unmute' : 'mute'));
 
       /* valorant has NO yaw limit: you can spin all day, and big tracking turns are
          normal. the old hard ±180° wall silently swallowed every further mouse
@@ -901,6 +901,20 @@
         return matCache[k];
       };
 
+      /* one soft round light, shared by the bot's glow and the muzzle flash. the falloff
+         is smooth all the way out, so there is no visible edge. */
+      let glowMap = null;
+      const glowSprite = () => {
+        if (!glowMap) {
+          const c = document.createElement('canvas'); c.width = c.height = 256;
+          const g = c.getContext('2d'), light = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+          for (let i = 0; i <= 24; i++) { const d = i / 24; light.addColorStop(d, 'rgba(255,255,255,' + (Math.pow(1 - d, 2.6)).toFixed(4) + ')'); }
+          g.fillStyle = light; g.fillRect(0, 0, 256, 256);
+          glowMap = new THREE.CanvasTexture(c);
+        }
+        return new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      };
+
       const spawnTarget = () => {
         const r = MODES[mode].size * diff.size;
         const isTrack = mode === 'track';
@@ -908,11 +922,11 @@
         if (isTrack) {
           t.position.set(0, 2.1, -14);
           t.userData = { r, vx: (Math.random() < 0.5 ? -1 : 1) * 2.8 * diff.track, turn: 0, wob: Math.random() * 6, lit: 0 };
-          /* grey while nobody is hitting it. under fire it turns white and the ring closes in. */
-          const ring = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.42, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
-          ring.visible = false;
-          t.add(ring);
-          t.userData.ring = ring;
+          /* grey while nobody is hitting it. under fire it lights up and glows. */
+          const glow = glowSprite();
+          glow.visible = false;
+          t.add(glow);
+          t.userData.glow = glow;
           t.material.color.setScalar(0.42);
           t.material.emissiveIntensity = 0.12;
         } else {
@@ -934,7 +948,7 @@
       const clearTargets = () => {
         if (scene) targets.forEach((t) => {
           scene.remove(t);
-          if (t.userData.ring) { t.userData.ring.geometry.dispose(); t.userData.ring.material.dispose(); }
+          if (t.userData.glow) t.userData.glow.material.dispose();
         });
         targets = [];
       };
@@ -973,11 +987,7 @@
       };
       const showFlash = () => {
         if (!flash) {
-          const c = document.createElement('canvas'); c.width = c.height = 64;
-          const g = c.getContext('2d'), glow = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-          glow.addColorStop(0, 'rgba(255,255,255,1)'); glow.addColorStop(0.3, 'rgba(255,255,255,0.5)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
-          g.fillStyle = glow; g.fillRect(0, 0, 64, 64);
-          flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+          flash = glowSprite();
           flash.scale.setScalar(0.2);
           gun.add(flash);
         }
@@ -1259,15 +1269,15 @@
           }
         }
 
-        if (mode === 'track' && targets[0] && targets[0].userData.ring) {
+        if (mode === 'track' && targets[0] && targets[0].userData.glow) {
           const bot = targets[0], u = bot.userData;
           u.lit += ((onBot ? 1 : 0) - u.lit) * Math.min(1, dt * (onBot ? 26 : 12));
           bot.material.color.setScalar(0.42 + 0.58 * u.lit);
           bot.material.emissiveIntensity = 0.12 + 2.6 * u.lit;
-          u.ring.visible = u.lit > 0.02;
-          u.ring.material.opacity = u.lit;
-          u.ring.scale.setScalar(u.r * (1.5 - 0.5 * u.lit));
-          u.ring.quaternion.copy(camera.quaternion);
+          u.glow.visible = u.lit > 0.02;
+          u.glow.material.opacity = u.lit;
+          /* breathes a little with every round that lands */
+          u.glow.scale.setScalar(u.r * (6.4 + 1.2 * u.lit * (fireWait / FIRE_GAP)));
         }
         /* tell the player to hold until they do, and again whenever they let go */
         idleFor = live && mode === 'track' && !holding ? idleFor + dt : 0;
@@ -1872,7 +1882,8 @@
       if (isTouch) {
         fireBtn.style.display = 'grid';
         rangeNote.textContent = liveNote();
-        holdPrompt.textContent = 'hold fire';
+        holdPrompt.querySelector('span').textContent = 'hold fire';
+        holdPrompt.classList.add('is-touch');
       } else {
         rangeNote.textContent = 'click the range to lock in';
       }
