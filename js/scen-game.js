@@ -5,12 +5,17 @@
   const node = typeof module !== 'undefined' && module.exports;
   const core = node ? require('./scen-core.js') : scope.KixotScenCore, { agents, guns } = node ? require('./scen-agents.js') : scope.KixotScenAgents;
   const { RUN, PLANT, DEFUSE, FUSE, gap } = core, WALK = 2.9, CROUCH = 2.5, GRAVITY = 17, JUMP = 6.4, RADIUS = .34;
+  // How far a head really comes down in a crouch, measured on the models.
+  const STOOP = .31;
   const LEVELS = { easy: { react: .8, aim: .2, head: .04 }, normal: { react: .55, aim: .29, head: .07 }, hard: { react: .36, aim: .4, head: .12 } };
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value)), turn = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
   const facing = (a, b) => Math.atan2(a.x - b.x, a.z - b.z), ahead = (yaw, pitch = 0) => ({ x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) });
 
   // How each thrown piece flies: speed in m/s, seconds until it goes off, bounce, and whether it goes off on landing or sticks.
   const THROW = { flash: { speed: 18, fuse: .9, bounce: .5 }, grenade: { speed: 16, fuse: 1.7, bounce: .42 }, smoke: { speed: 18, fuse: 3, bounce: .4, land: true }, slow: { speed: 16, fuse: 3, bounce: .35, land: true }, decoy: { speed: 17, fuse: 3, bounce: .35, land: true }, reveal: { speed: 32, fuse: 3, bounce: 0, stick: true, fall: .35 } }, BALL = .07;
+
+  // The knife: run faster, but you have to reach them. Damage doubles from behind.
+  const KNIFE = { pace: 1.25, reach: 1.9, draw: .4, light: { damage: 50, hit: .1, time: .5 }, heavy: { damage: 75, hit: .3, time: .95 } }, DRAW = .5;
 
   const create = (scenario, options = {}) => {
     const world = core.world(scenario.map), random = core.rng((options.seed ?? scenario.seed) ^ 0x51ed), level = LEVELS[options.level || 'normal'];
@@ -19,16 +24,16 @@
     const blocked = new Set(), place = { ...world, boxes: [...world.boxes], at: (x, z) => blocked.has(z * world.w + x) ? 2 : world.at(x, z) }; place.free = (x, z) => place.at(Math.floor(x), Math.floor(z)) === 1;
     const nearest = point => { if (place.free(point.x, point.z)) return { x: point.x, z: point.z }; for (let r = 1; r < 6; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (place.free(point.x + i, point.z + j)) return { x: Math.floor(point.x + i) + .5, z: Math.floor(point.z + j) + .5 }; return { x: scenario.site.x, z: scenario.site.z }; };
     const you = scenario.you || { hp: 100, armour: 50, slot: -1, spare: 99 }, tactic = scenario.tactic || 'stay', start = core.route(place, scenario.player, scenario.dropped || (scenario.planted ? scenario.charge : scenario.site)), look = start.points[1] || scenario.site;
-    const player = { ...scenario.player, y: 0, vx: 0, vy: 0, vz: 0, yaw: facing(scenario.player, look), pitch: 0, hp: you.hp, armour: you.armour, spare: you.spare, brace: 0, braceTime: 0, crouch: 0, ground: true, ammo: gun.mag, cool: 0, reload: 0, kick: 0, sway: 0, burst: 0, blind: 0, slow: 0, dash: 0, mend: 0, uses: agent.utility.map((item, slot) => you.slot < 0 ? item.uses : slot === you.slot ? 1 : 0), alive: true };
+    const player = { ...scenario.player, y: 0, vx: 0, vy: 0, vz: 0, yaw: scenario.player.yaw ?? facing(scenario.player, look), pitch: 0, hp: you.hp, armour: you.armour, spare: you.spare, brace: 0, braceTime: 0, crouch: 0, ground: true, ammo: gun.mag, cool: 0, reload: 0, kick: 0, sway: 0, burst: 0, blind: 0, slow: 0, dash: 0, mend: 0, knife: !!options.knife, draw: 0, stab: null, uses: agent.utility.map((item, slot) => you.slot < 0 ? item.uses : slot === you.slot ? 1 : 0), alive: true };
     const enemies = scenario.enemies.map((spot, id) => ({ id, x: spot.x, z: spot.z, y: 0, home: { x: spot.x, z: spot.z }, job: spot.job || '', post: spot.post, feint: spot.feint, corner: spot.corner, nook: null, ducks: 0, limit: 4 + Math.floor(random() * 6), out: false, turnAt: random() * 2.5, yaw: 0, hp: spot.hp || 150, alive: true, crouch: 0, speed: 0, aware: 0, react: level.react * (.8 + random() * .5), cool: 0, burst: 0, blind: 0, stun: 0, held: 0, shown: 0, last: null, wait: random() * 2.5, sway: random() * 6, path: null, work: 0, sees: false }));
     const game = { scenario, agent, gun, place, player, enemies, effects: [], events: [], time: 0, left: scenario.time, state: 'live', reason: '', planted: scenario.planted, work: 0, saved: scenario.twist === 'half' ? DEFUSE / 2 : 0,
       charge: scenario.planted ? { ...scenario.charge, down: true, by: scenario.side === 'attack' ? 'you' : 'them' } : { x: 0, z: 0, ...scenario.dropped, dropped: !!scenario.dropped, down: false, by: scenario.side === 'attack' ? 'you' : 'them', carrier: scenario.side === 'defend' ? 0 : -1 },
-      track: { shots: 0, hits: 0, heads: 0, kills: [], exposed: 0, noisy: 0, moving: 0, used: [], openReload: 0, work: null, death: null, path: [{ x: scenario.player.x, z: scenario.player.z }] } };
+      track: { shots: 0, hits: 0, heads: 0, kills: [], exposed: 0, noisy: 0, moving: 0, used: [], openReload: 0, stabs: 0, behind: 0, work: null, death: null, path: [{ x: scenario.player.x, z: scenario.player.z }] } };
     const say = (type, data = {}) => game.events.push({ type, at: game.time, ...data }), living = () => enemies.filter(enemy => enemy.alive), eye = body => body.y + core.EYE - body.crouch * .48;
     // Attackers hold the charge once it is down; defenders have to stop it.
     const guarding = () => scenario.side === 'attack' && game.planted, retaking = () => scenario.side === 'defend' && game.planted;
-    enemies.forEach(enemy => { const way = core.route(place, enemy, scenario.player); enemy.yaw = enemy.watch = way ? facing(enemy, way.points[1]) : 0; if (enemy.corner) enemy.yaw = enemy.watch = enemy.corner.look; });
-    if (tactic === 'rush' || tactic === 'stick') enemies.forEach(enemy => { enemy.wait = .3 + random() * .5; }); if (tactic === 'hunt') enemies.forEach(enemy => { enemy.wait = 1 + random() * 3; });
+    enemies.forEach(enemy => { const way = core.route(place, enemy, scenario.player); enemy.yaw = enemy.watch = way ? facing(enemy, way.points[1]) : 0; if (enemy.corner) enemy.yaw = enemy.watch = enemy.corner.look; const { yaw } = scenario.enemies[enemy.id]; if (Number.isFinite(yaw)) enemy.yaw = enemy.watch = yaw; });
+    if (tactic === 'rush' || tactic === 'stick') enemies.forEach(enemy => { enemy.wait = .3 + random() * .5; }); if (tactic === 'hunt' || tactic === 'chase') enemies.forEach(enemy => { enemy.wait = 1 + random() * 3; });
     if (tactic === 'split') { const far = enemies.map(enemy => core.route(place, enemy, scenario.site)?.length || 0), most = Math.max(...far); enemies.forEach((enemy, i) => { enemy.wait = (most - far[i]) / 4.8 + .3; }); }
 
     const foggy = (a, b, ay, by) => game.effects.some(effect => {
@@ -44,6 +49,16 @@
     const noise = (x, z, reach, known = false) => living().forEach(enemy => { if (Math.hypot(enemy.x - x, enemy.z - z) < reach) enemy.last = { x: x + (known ? 0 : (random() - .5) * 3), z: z + (known ? 0 : (random() - .5) * 3), at: game.time }; });
     const end = (won, reason) => { if (game.state !== 'live') return; game.state = won ? 'won' : 'lost'; game.reason = reason; say('end', { won, reason }); };
 
+    // Where a bullet lands on someone. The head sits where the model draws it: a little in front of the feet, lower when crouched, upright again over the charge.
+    const skull = enemy => { const busy = enemy.work > 0, front = busy ? .065 : .13 + enemy.crouch * .035, side = busy ? 0 : .04 + enemy.crouch * .02, s = Math.sin(enemy.yaw), c = Math.cos(enemy.yaw); return { x: enemy.x + side * c - front * s, y: 1.63 - enemy.crouch * STOOP + (busy ? enemy.crouch * .03 : -Math.min(.035, enemy.speed * .008)), z: enemy.z - side * s - front * c }; };
+    const struck = (from, dir, wall) => {
+      let best = null; for (const enemy of living()) {
+        const top = skull(enemy), hx = top.x - from.x, hy = top.y - from.y, hz = top.z - from.z, t = hx * dir.x + hy * dir.y + hz * dir.z;
+        if (t > 0 && t < wall && t < (best?.t ?? 999) && Math.hypot(hx - dir.x * t, hy - dir.y * t, hz - dir.z * t) < .16) { best = { t, enemy, head: true }; continue; }
+        const bx = enemy.x - from.x, bz = enemy.z - from.z, flat = dir.x * dir.x + dir.z * dir.z || 1e-9, s = (bx * dir.x + bz * dir.z) / flat, y = from.y + dir.y * s;
+        if (s > 0 && s < wall && s < (best?.t ?? 999) && Math.hypot(bx - dir.x * s, bz - dir.z * s) < .27 && y > .03 && y < 1.5 - enemy.crouch * STOOP) best = { t: s, enemy, head: false };
+      } return best;
+    };
     const wound = (enemy, damage, head, blow = {}) => {
       if (!enemy.alive) return; enemy.hp -= damage; enemy.last = { x: player.x, z: player.z, at: game.time }; enemy.aware = Math.max(enemy.aware, enemy.react * .5); enemy.scared = game.time; say('hit', { id: enemy.id, head, damage, dir: blow.dir, spot: blow.at });
       if (enemy.hp > 0) return; enemy.alive = false; enemy.work = 0; game.track.kills.push({ id: enemy.id, at: game.time, far: gap(enemy, player), head, hp: player.hp }); say('kill', { id: enemy.id, head, dir: blow.dir, blast: blow.blast });
@@ -60,16 +75,23 @@
       const speed = Math.hypot(player.vx, player.vz), loose = gun.spread * (1 - player.crouch * .25) + clamp((speed - 1.6) / RUN, 0, 1) * 5 + (player.ground ? 0 : 7) + (gun.loose ? gun.loose * (1 - player.scoped) : player.aiming ? 0 : .12), landed = [], hurtBy = new Map(); for (let pellet = 0; pellet < (gun.pellets || 1); pellet++) {
       const angle = random() * Math.PI * 2, off = Math.sqrt(random()) * loose * Math.PI / 180;
       const dir = ahead(player.yaw + player.sway * Math.PI / 180 + Math.cos(angle) * off, clamp(player.pitch + player.kick * Math.PI / 180 + Math.sin(angle) * off, -1.5, 1.5)), from = { x: player.x, y: eye(player), z: player.z }, wall = ray(from, dir); let best = null;
-      for (const enemy of living()) {
-        const drop = enemy.crouch * .48, hx = enemy.x - from.x, hy = 1.62 - drop - from.y, hz = enemy.z - from.z, t = hx * dir.x + hy * dir.y + hz * dir.z;
-        if (t > 0 && t < wall && t < (best?.t ?? 999) && Math.hypot(hx - dir.x * t, hy - dir.y * t, hz - dir.z * t) < .155) { best = { t, enemy, head: true }; continue; }
-        const flat = dir.x * dir.x + dir.z * dir.z || 1e-9, s = (hx * dir.x + hz * dir.z) / flat, y = from.y + dir.y * s;
-        if (s > 0 && s < wall && s < (best?.t ?? 999) && Math.hypot(hx - dir.x * s, hz - dir.z * s) < .27 && y > .03 && y < 1.47 - drop) best = { t: s, enemy, head: false };
-      }
+      best = struck(from, dir, wall);
       const reach = best ? best.t : wall; landed.push({ x: from.x + dir.x * reach, y: from.y + dir.y * reach, z: from.z + dir.z * reach, struck: !!best, dir }); if (best) { const sum = hurtBy.get(best.enemy) || { damage: 0, head: false, dir, at: landed.at(-1) }, far = gun.pellets ? clamp(1.25 - best.t / 26, .25, 1) : 1; sum.damage += gun.damage[best.head ? 1 : 0] * far; if (best.head) { sum.head = true; sum.at = landed.at(-1); } hurtBy.set(best.enemy, sum); } }
       game.track.shots++; player.ammo--; player.burst++; player.cool = 1 / gun.rate; player.kick = Math.min(7, player.kick + gun.kick * (1 - player.crouch * .2)); if (player.burst > 5) player.sway = clamp(player.sway + (random() - .5) * 1.5, -2.4, 2.4);
       say('shot', { to: landed[0], all: landed, struck: hurtBy.size > 0 }); noise(player.x, player.z, 42);
       if (hurtBy.size) { game.track.hits++; if ([...hurtBy.values()].some(sum => sum.head)) game.track.heads++; hurtBy.forEach((sum, enemy) => wound(enemy, sum.damage, sum.head, sum)); }
+    };
+
+    // ---- the knife ----
+    const swap = (to = !player.knife) => { if (game.state !== 'live' || !player.alive || to === player.knife) return false; if (player.reload > 0) { player.reload = 0; player.spare++; } Object.assign(player, { knife: to, draw: to ? KNIFE.draw : DRAW, stab: null, burst: 0, scoped: 0 }); say('swap', { knife: to }); return true; };
+    const strike = heavy => {
+      const from = { x: player.x, y: eye(player), z: player.z }, near = living().map(enemy => ({ enemy, far: gap(enemy, player) })).filter(({ enemy, far }) => { if (far > KNIFE.reach || Math.abs(enemy.y - player.y) > 1.4 || Math.abs(turn(facing(player, enemy) - player.yaw)) > (far < .8 ? 1.25 : .62)) return false; const dir = { x: (enemy.x - from.x) / (far || 1), y: 0, z: (enemy.z - from.z) / (far || 1) }; return ray(from, dir, far) >= far - .05; }).sort((a, b) => a.far - b.far)[0], dir = ahead(player.yaw, player.pitch);
+      if (!near) { const far = ray(from, dir, KNIFE.reach); say('cut', { struck: false, wall: far < KNIFE.reach - .01, x: from.x + dir.x * far, y: from.y + dir.y * far, z: from.z + dir.z * far, dir }); return; }
+      const { enemy, far } = near, behind = Math.abs(turn(facing(enemy, player) - enemy.yaw)) > 1.75, at = { x: enemy.x - (enemy.x - player.x) / (far || 1) * .2, y: 1.2 - enemy.crouch * .4, z: enemy.z - (enemy.z - player.z) / (far || 1) * .2 }; game.track.stabs++; if (behind) game.track.behind++; say('cut', { struck: true, behind, ...at, dir }); wound(enemy, KNIFE[heavy ? 'heavy' : 'light'].damage * (behind ? 2 : 1), false, { dir, at });
+    };
+    const runKnife = (dt, input, working) => {
+      const { stab } = player; if (stab) { const kind = KNIFE[stab.heavy ? 'heavy' : 'light']; stab.time += dt; if (!stab.done && stab.time >= kind.hit) { stab.done = true; strike(stab.heavy); } if (stab.time >= kind.time) player.stab = null; }
+      if (!player.stab && !working && player.draw <= 0 && (input.fire || input.aim)) { player.stab = { heavy: !input.fire, time: 0, done: false }; say('stab', { heavy: !input.fire, turn: player.swings = (player.swings || 0) + 1 }); }
     };
 
     // ---- utility ----
@@ -144,14 +166,14 @@
     const canWork = () => { if (!player.alive || !player.ground) return ''; if (scenario.side === 'attack' && !game.planted) return !game.charge.dropped && sites.includes(world.roomAt(player.x, player.z)) ? 'plant' : ''; return retaking() && gap(player, game.charge) < 1.9 ? 'defuse' : ''; };
     const runPlayer = (dt, input) => {
       if (Number.isFinite(input.yaw)) player.yaw = input.yaw; if (Number.isFinite(input.pitch)) player.pitch = clamp(input.pitch, -1.5, 1.5);
-      const job = canWork(), working = !!(input.use && job); player.aiming = !!input.aim; player.scoped = input.aim && player.reload <= 0 ? Math.min(1, (player.scoped || 0) + dt / (gun.settle || .16)) : 0; player.crouch = clamp(player.crouch + (input.crouch || working ? dt : -dt) * 8, 0, 1);
-      const pace = (input.crouch ? CROUCH : input.walk ? WALK : input.aim ? 3.6 : RUN) * (player.slow > 0 ? .5 : 1), f = working ? 0 : (input.forward || 0), r = working ? 0 : (input.right || 0), size = Math.hypot(f, r) || 1, way = ahead(player.yaw);
+      const job = canWork(), working = !!(input.use && job); const armed = !player.knife && player.draw <= 0; player.aiming = !!input.aim && armed; player.scoped = input.aim && armed && player.reload <= 0 ? Math.min(1, (player.scoped || 0) + dt / (gun.settle || .16)) : 0; player.crouch = clamp(player.crouch + (input.crouch || working ? dt : -dt) * 8, 0, 1);
+      const pace = (input.crouch ? CROUCH : input.walk ? WALK : player.aiming ? 3.6 : RUN) * (player.knife ? KNIFE.pace : 1) * (player.slow > 0 ? .5 : 1), f = working ? 0 : (input.forward || 0), r = working ? 0 : (input.right || 0), size = Math.hypot(f, r) || 1, way = ahead(player.yaw);
       if (player.dash > 0) player.dash -= dt; else { const wantX = (way.x * f - way.z * r) / size * pace, wantZ = (way.z * f + way.x * r) / size * pace, grip = (player.ground ? 44 : 9) * dt, dx = wantX - player.vx, dz = wantZ - player.vz, d = Math.hypot(dx, dz); if (d <= grip) { player.vx = wantX; player.vz = wantZ; } else { player.vx += dx / d * grip; player.vz += dz / d * grip; } }
       if (input.jump && player.ground && !working && player.slow <= 0) { player.vy = JUMP; player.ground = false; say('jump'); } player.vy -= GRAVITY * dt; const air = !player.ground; slide(player, player.vx * dt, player.vy * dt, player.vz * dt); if (air && player.ground) say('land');
       const speed = Math.hypot(player.vx, player.vz); if (player.ground && speed > 3.8) { game.track.moving += dt; player.stride = (player.stride || 0) + speed * dt; if (player.stride > 2.3) { player.stride = 0; say('step'); if (living().some(enemy => gap(enemy, player) < 15 && !enemy.sees)) game.track.noisy++; noise(player.x, player.z, 15); } }
-      player.cool -= dt; player.blind = Math.max(0, player.blind - dt); player.slow = Math.max(0, player.slow - dt); player.braceTime -= dt; if (player.braceTime <= 0) player.brace = 0; if (player.mend > 0) { const add = Math.min(player.mend, 20 * dt); player.mend -= add; player.hp = Math.min(100, player.hp + add); }
-      if (player.reload > 0) { player.reload -= dt; if (living().some(enemy => enemy.sees)) game.track.openReload += dt; if (player.reload <= 0) { player.ammo = gun.mag; say('loaded'); } } else if (player.spare > 0 && ((input.reload && player.ammo < gun.mag) || (!player.ammo && input.fire))) { player.spare--; player.reload = gun.reload; say('reload'); }
-      if (input.fire && !working && player.reload <= 0 && player.ammo > 0 && player.cool <= 0 && (gun.auto || !player.held)) fire(); player.held = !!input.fire; if (!input.fire) player.burst = 0; const calm = (player.cool <= 0 || !input.fire ? 9 : 1.5) * dt; player.kick = Math.max(0, player.kick - calm); player.sway -= clamp(player.sway, -calm * .6, calm * .6);
+      player.cool -= dt; player.draw = Math.max(0, player.draw - dt); player.blind = Math.max(0, player.blind - dt); player.slow = Math.max(0, player.slow - dt); player.braceTime -= dt; if (player.braceTime <= 0) player.brace = 0; if (player.mend > 0) { const add = Math.min(player.mend, 20 * dt); player.mend -= add; player.hp = Math.min(100, player.hp + add); }
+      if (player.reload > 0) { player.reload -= dt; if (living().some(enemy => enemy.sees)) game.track.openReload += dt; if (player.reload <= 0) { player.ammo = gun.mag; say('loaded'); } } else if (armed && player.spare > 0 && ((input.reload && player.ammo < gun.mag) || (!player.ammo && input.fire))) { player.spare--; player.reload = gun.reload; say('reload'); }
+      if (player.knife) runKnife(dt, input, working); if (input.fire && armed && !working && player.reload <= 0 && player.ammo > 0 && player.cool <= 0 && (gun.auto || !player.held)) fire(); player.held = !!input.fire; if (!input.fire) player.burst = 0; const calm = (player.cool <= 0 || !input.fire ? 9 : 1.5) * dt; player.kick = Math.max(0, player.kick - calm); player.sway -= clamp(player.sway, -calm * .6, calm * .6);
       if (working) {
         if (!game.work) { say(job); game.track.work ||= { at: game.time, left: game.left, alive: living().length }; if (job === 'defuse') game.work = game.saved; noise(player.x, player.z, 40, true); } game.work += dt; if (job === 'defuse' && game.work >= DEFUSE / 2) game.saved = DEFUSE / 2;
         if (job === 'plant' && game.work >= PLANT) { game.planted = true; game.left = FUSE; game.work = 0; Object.assign(game.charge, { x: player.x, z: player.z, down: true }); say('planted', { by: 'you' }); enemies.forEach(enemy => { enemy.wait = game.time + 1 + random() * 4; }); }
@@ -233,7 +255,7 @@
       if (!living().length && !retaking()) end(true, enemies.length > 1 ? 'You took out all ' + enemies.length + '.' : 'You won the duel.');
       if (game.left > 0) return; game.left = 0; if (game.planted) { say('boom', { x: game.charge.x, z: game.charge.z, kind: 'charge' }); end(scenario.side === 'attack', 'The charge went off.'); } else end(scenario.side === 'defend', 'Time ran out.');
     };
-    Object.assign(game, { use, arc, ray, canWork, spots, eye: () => eye(player), living }); return game;
+    Object.assign(game, { skull, struck, swap, use, arc, ray, canWork, spots, eye: () => eye(player), living }); return game;
   };
 
   // ---- the better way to play it ----
@@ -260,12 +282,12 @@
     if (death) { if (death.working) add(bad, 30, 'You were hit while ' + (scenario.side === 'attack' ? 'planting' : 'defusing') + '. Stop as soon as you hear them, then finish it.'); if (death.seers > 1) add(bad, 28, death.seers + ' of them could see you when you died. Use cover so only one can.'); if (death.reloading) add(bad, 22, 'You were reloading in the open.'); if (death.running) add(bad, 18, 'You were running when they shot you, so you could not shoot back straight.'); if (death.blind) add(bad, 16, 'You were blinded by your own flash.'); if (death.unseen) add(bad, 16, 'The shot came from the side. That corner was not cleared.'); if (!bad.length) add(bad, 10, 'You lost a straight duel at ' + Math.round(death.far) + ' m. Pre-aim head height before you swing.'); }
     if (!won && !death) add(bad, 30, scenario.side === 'attack' && !scenario.planted && !game.planted ? 'You ran out of time before planting. Go earlier, even without a kill.' : scenario.side === 'defend' ? 'A defuse takes ' + DEFUSE + ' s, so you had to start it with at least that much left.' : 'They got a full defuse. Peek as soon as you hear it start.');
     if (track.exposed > 1) add(bad, Math.min(20, track.exposed * 6), 'Two or more could shoot you at once for ' + track.exposed.toFixed(1) + ' s.'); else if (count > 1 && track.kills.length > 1) add(good, 10, 'You kept every fight one at a time.'); if (track.noisy > 5) add(bad, 9, 'You ran close to them, so they heard you coming. Walk the last 15 m.'); else if (track.kills.length && track.noisy < 3) add(good, 6, 'You stayed quiet on the way in.');
-    if (track.openReload > .4 && !death?.reloading) add(bad, 8, 'You reloaded while someone could see you.'); if (track.shots > 8 && accuracy < .22) add(bad, 8, Math.round(accuracy * 100) + '% of your shots hit. Stop moving before you fire, and use shorter bursts.'); else if (track.shots > 2 && accuracy > .4) add(good, 6, Math.round(accuracy * 100) + '% of your shots hit.'); if (track.heads > 1 || (track.heads && count === 1)) add(good, 4, track.heads + (track.heads > 1 ? ' headshots.' : ' headshot.'));
+    if (track.behind) add(good, 7, track.behind > 1 ? 'You got behind ' + track.behind + ' of them with the knife.' : 'You got behind one of them with the knife.'); if (track.openReload > .4 && !death?.reloading) add(bad, 8, 'You reloaded while someone could see you.'); if (track.shots > 8 && accuracy < .22) add(bad, 8, Math.round(accuracy * 100) + '% of your shots hit. Stop moving before you fire, and use shorter bursts.'); else if (track.shots > 2 && accuracy > .4) add(good, 6, Math.round(accuracy * 100) + '% of your shots hit.'); if (track.heads > 1 || (track.heads && count === 1)) add(good, 4, track.heads + (track.heads > 1 ? ' headshots.' : ' headshot.'));
     if (!track.used.length && count > 1) add(bad, 10, 'You never used your utility. ' + agent.name + ' had ' + agent.utility.map(item => item.name).join(', ') + '.'); worked.slice(0, 2).forEach(item => { if (!['dash', 'leap'].includes(item.kind)) add(good, 5, item.name + ' did its job.'); }); if (wasted.length) add(bad, 6, wasted[0].name + ' did not catch anyone.');
     if (won && track.work && track.work.alive > 1) add(bad, 12, 'You ' + (scenario.side === 'attack' ? 'planted' : 'defused') + ' with ' + track.work.alive + ' still alive. It worked, but it was a gamble.'); if (won && scenario.side === 'defend' && scenario.planted && game.left < 1.5) add(bad, 6, 'You finished with ' + game.left.toFixed(1) + ' s left. Start the defuse sooner.'); if (won && player.hp > 70) add(good, 5, 'You finished on ' + Math.round(player.hp) + ' health.');
     bad.sort((a, b) => b.weight - a.weight); good.sort((a, b) => b.weight - a.weight); const best = won && bad.reduce((sum, item) => sum + item.weight, 0) < 14;
     return { won, best, headline: best ? 'That was the best way to play it.' : won ? 'You won, but there was a safer way.' : 'Here is what would have won it.', good: good.slice(0, 3).map(item => item.text), bad: bad.slice(0, 3).map(item => item.text), ...plan(scenario, agent.id) };
   };
-  const api = Object.freeze({ create, plan, verdict, LEVELS, THROW, facing, turn });
+  const api = Object.freeze({ create, plan, verdict, LEVELS, THROW, KNIFE, facing, turn });
   if (node) module.exports = api; else scope.KixotScenGame = api;
 })(globalThis);

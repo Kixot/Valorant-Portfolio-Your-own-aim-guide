@@ -83,6 +83,7 @@
     stay: { modes: ['attack', 'retake'], did: 'They sat on the site and waited for you.', read: 'They were not moving, so take your time and clear one corner at a time.' },
     roam: { modes: ['attack', 'retake'], did: 'They kept moving between the site and the way in.', read: 'They were walking around, so stop and listen, then swing as one walks away.' },
     hunt: { modes: ['attack', 'retake'], did: 'One of them left the site to look for you.', read: 'One came looking for you. Hold still for a moment and let them walk into your crosshair.' },
+    chase: { modes: [], did: 'They all came looking for you.', read: 'They were coming to you. Pick a corner and let them walk into your crosshair.' },
     outside: { modes: ['retake'], max: 3, did: 'They left the site and watched the charge from outside.', read: 'The site was empty. Clear the ways in before you touch the charge.' },
     open: { modes: ['attack'], did: 'They were all on the other site.', read: 'Your site was free. Run in, plant, and be in position before they get there.' },
     dropped: { modes: ['attack'], did: 'The charge was on the ground, away from the site.', read: 'Get the charge first. No fight before that is worth taking.' },

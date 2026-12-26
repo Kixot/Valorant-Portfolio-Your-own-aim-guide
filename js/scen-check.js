@@ -9,7 +9,7 @@
     while (game.state === 'live' && game.time < limit) {
       const seen = game.living().filter(enemy => Math.abs(turn(facing(me, enemy) - yaw)) < .9 && game.spots(me, enemy)).sort((a, b) => core.gap(a, me) - core.gap(b, me))[0], input = {};
       if (seen) {
-        if (!saw) miss = (random() - .5) * .09; saw += dt; yaw += Math.max(-7 * dt, Math.min(7 * dt, turn(facing(me, seen) + miss - yaw))); miss *= .965; pitch = Math.atan2(1.42 - seen.crouch * .48 - game.eye(), core.gap(seen, me)) - me.kick * .012;
+        if (!saw) miss = (random() - .5) * .09; saw += dt; yaw += Math.max(-7 * dt, Math.min(7 * dt, turn(facing(me, seen) + miss - yaw))); miss *= .965; pitch = Math.atan2(1.42 - seen.crouch * .31 - game.eye(), core.gap(seen, me)) - me.kick * .012;
         input.aim = !!game.gun.loose; if (game.gun.pellets && core.gap(seen, me) > 13) { input.forward = 1; } if (saw > (game.gun.loose ? .5 : .3)) input.fire = me.burst < 7 && (game.gun.auto || Math.floor(game.time * 12) % 2 === 0);
       } else {
         saw = 0; const retake = scenario.side === 'defend' && game.planted, attack = scenario.side === 'attack' && !game.planted, goal = retake ? game.charge : attack ? (game.charge.dropped ? game.charge : scenario.site) : plan.spot;
