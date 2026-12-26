@@ -74,11 +74,13 @@ html.vod-open, html.vod-open body { overflow: hidden; }
 .rail-btn kbd { position: absolute; top: 3px; right: 5px; font: inherit; font-size: 10px; line-height: 1; opacity: .75; }
 @media (hover: hover) { .rail-btn:hover:not(:disabled) { color: #fff; background: #1a1a1a; } }
 .rail-btn[aria-pressed="true"], .rail-btn[aria-pressed="true"]:hover, .rail-btn[aria-expanded="true"], .rail-btn[aria-expanded="true"]:hover { color: #000; background: #fff; }
-/* Rounds, tags and mistake are always white. The open one gets a black frame. */
+/* Rounds, tags and mistake are white boxes. The open one flips to black, with a thin
+   white edge so it still reads as a box on the black toolbar. */
 .rail-btn.rail-btn--main, .rail-btn.rail-btn--main:hover { position: relative; color: #000; background: #fff; }
 .rail-btn.rail-btn--main:hover:not(:disabled) { background: #d6d6d6; }
 .rail-btn--main + .rail-btn { margin-top: 4px; }
-.rail-btn--main[aria-expanded="true"]::before { content: ''; position: absolute; inset: 3px; border: 2px solid #000; }
+.rail-btn.rail-btn--main[aria-expanded="true"], .rail-btn.rail-btn--main[aria-expanded="true"]:hover:not(:disabled),
+.studio:has(#panel-tags:not([hidden]) #mistakeForm:not([hidden])) #tagMistake { color: #fff; background: #000; border: 1px solid #fff; }
 .rail-btn:disabled { opacity: .3; cursor: default; }
 @media (max-height: 800px) { .rail-btn { height: 38px; } .rail-btn span { display: none; } }
 @media (max-height: 640px) { .studio { --rail: 88px; } .rail-set { grid-template-columns: 1fr 1fr; gap: 4px; } #tagMistake { grid-column: 1 / -1; } .rail-btn--main + .rail-btn { margin-top: 0; } }
