@@ -69,15 +69,23 @@ html.vod-open, html.vod-open body { overflow: hidden; }
 .rail-set + .rail-set { border-top: 1px solid var(--line); }
 .rail-set:last-child { margin-top: auto; }
 .rail-btn { display: grid; justify-items: center; align-content: center; gap: 5px; width: 100%; height: 50px; padding: 0; color: #b9b9b9; background: none; border: 0; cursor: pointer; transition: background .12s, color .12s; }
+.rail-btn { position: relative; }
 .studio .rail-btn span { font-size: 10px; line-height: 1; }
+.rail-btn kbd { position: absolute; top: 3px; right: 5px; font: inherit; font-size: 10px; line-height: 1; opacity: .75; }
 @media (hover: hover) { .rail-btn:hover:not(:disabled) { color: #fff; background: #1a1a1a; } }
 .rail-btn[aria-pressed="true"], .rail-btn[aria-pressed="true"]:hover, .rail-btn[aria-expanded="true"], .rail-btn[aria-expanded="true"]:hover { color: #000; background: #fff; }
+/* Rounds, tags and mistake are always white. The open one gets a black frame. */
+.rail-btn.rail-btn--main, .rail-btn.rail-btn--main:hover { position: relative; color: #000; background: #fff; }
+.rail-btn.rail-btn--main:hover:not(:disabled) { background: #d6d6d6; }
+.rail-btn--main + .rail-btn { margin-top: 4px; }
+.rail-btn--main[aria-expanded="true"]::before { content: ''; position: absolute; inset: 3px; border: 2px solid #000; }
 .rail-btn:disabled { opacity: .3; cursor: default; }
 @media (max-height: 800px) { .rail-btn { height: 38px; } .rail-btn span { display: none; } }
-@media (max-height: 640px) { .studio { --rail: 88px; } .rail-set { grid-template-columns: 1fr 1fr; } }
+@media (max-height: 640px) { .studio { --rail: 88px; } .rail-set { grid-template-columns: 1fr 1fr; gap: 4px; } #tagMistake { grid-column: 1 / -1; } .rail-btn--main + .rail-btn { margin-top: 0; } }
 
-.studio__panel { grid-area: panel; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; border-right: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
-.panel { padding: 0 16px 20px; }
+.studio__panel { grid-area: panel; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+.studio__panel[hidden] { display: none; }
+.panel { flex: 1; min-height: 0; padding: 0 16px 20px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
 .panel__head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; background: #000; }
 .panel__head h3 { font-size: 14px; }
 .panel__status { font-size: 12px; line-height: 1.6; color: #b9b9b9; }
@@ -142,16 +150,23 @@ li:hover > .row .row__tools, .row__tools:focus-within { opacity: 1; }
 .panel-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
 .panel-actions .panel-btn { min-height: 38px; }
 #manualShare { display: grid; gap: 8px; margin-bottom: 14px; }
-.keys dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; font-size: 12px; }
-.keys dt { color: #fff; }
-.keys dd { color: var(--muted); }
+/* Pinned under every panel, so the shortcuts are in sight and never over the video. */
+.keys { flex: none; padding: 0 16px; border-top: 1px solid var(--line); }
+.keys summary { padding: 11px 0; }
+.keys dl { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 10px; padding-bottom: 14px; font-size: 12px; }
+.keys dl div { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.keys dt { min-width: 24px; padding: 2px 6px; text-align: center; font-size: 11px; line-height: 14px; color: #fff; border: 1px solid #4a4a4a; }
+.keys dd { color: #b9b9b9; }
+@media (hover: none), (max-width: 700px), (max-height: 560px) { .keys, .rail-btn kbd { display: none; } }
 
-.studio__stage { grid-area: stage; position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; padding: 10px; overflow: hidden; }
-.screen { position: relative; background: #050505; }
+.studio__stage { grid-area: stage; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.screen { position: absolute; background: #050505; }
 .screen video, .screen__ink { position: absolute; inset: 0; width: 100%; height: 100%; }
 .screen video { object-fit: fill; cursor: pointer; }
 .screen__ink { pointer-events: none; }
-.screen__ink.is-drawing { pointer-events: auto; touch-action: none; cursor: crosshair; }
+/* The browser draws these itself, so they keep up with the hand. White with a black edge. */
+.screen__ink.is-drawing { pointer-events: auto; touch-action: none; cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='25' height='25' fill='none'%3E%3Cpath stroke='%23000' stroke-width='5' d='M12.5 1v23M1 12.5h23'/%3E%3Cpath stroke='%23fff' stroke-width='2' d='M12.5 2.5v20M2.5 12.5h20'/%3E%3C/svg%3E") 12 12, crosshair; }
+.screen__ink.is-erasing { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='25' height='25' fill='none'%3E%3Ccircle cx='12.5' cy='12.5' r='10' stroke='%23000' stroke-width='4'/%3E%3Ccircle cx='12.5' cy='12.5' r='10' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E") 12 12, crosshair; }
 .screen__hud { position: absolute; top: 0; left: 0; width: 100%; height: 18%; border-bottom: 1px dashed #fff; touch-action: none; cursor: crosshair; }
 .screen__empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 20px; text-align: center; font-size: 14px; color: #b9b9b9; overflow-wrap: anywhere; }
 .screen__empty .panel-btn { min-height: 42px; padding-inline: 20px; }
@@ -199,6 +214,23 @@ li:hover > .row .row__tools, .row__tools:focus-within { opacity: 1; }
 @media (max-width: 1080px) { .studio { --panel: 264px; } .controls__round { padding-inline: 8px; } }
 @media (max-width: 900px) { .ctl--frame, .studio .volume, .studio__name { display: none; } .studio__top { grid-template-columns: auto minmax(0, 1fr); } .studio__ink { justify-self: end; } }
 
+/* Fullscreen: the video has the whole screen, the tools lie over it and leave. */
+@media (orientation: landscape) {
+  .studio.is-full { display: block; }
+  .is-full .studio__stage, .is-full .studio__top, .is-full .studio__ink, .is-full .studio__rail, .is-full .studio__panel, .is-full .studio__bar { position: absolute; }
+  .is-full .studio__stage { inset: 0; height: auto; }
+  .is-full .studio__top, .is-full .studio__rail, .is-full .studio__panel, .is-full .studio__bar { z-index: 3; background: rgba(0, 0, 0, .86); transition: opacity .18s; }
+  .is-full .studio__top { inset: 0 0 auto; height: 48px; }
+  .is-full .studio__ink { top: 0; left: 50%; z-index: 4; transform: translateX(-50%); transition: opacity .18s; }
+  .is-full .studio__rail { top: 48px; bottom: 0; left: 0; width: var(--rail); }
+  .is-full .studio__panel { top: 48px; bottom: 0; left: var(--rail); width: var(--panel); }
+  .is-full .studio__bar { right: 0; bottom: 0; left: var(--rail); }
+  .is-full.has-panel .studio__bar { left: calc(var(--rail) + var(--panel)); }
+  .is-full .screen__remove { top: 58px; }
+  .is-full.is-away > :not(.studio__stage) { opacity: 0; pointer-events: none; }
+  .is-full.is-away .screen video { cursor: none; }
+}
+
 /* Upright phones and tablets: video on top, tools under it, the panel takes the rest. */
 @media (max-width: 700px), (max-width: 1000px) and (orientation: portrait) {
   .studio, .studio.has-panel {
@@ -207,14 +239,14 @@ li:hover > .row .row__tools, .row__tools:focus-within { opacity: 1; }
   }
   .studio__top { padding-right: 12px; }
   .top-btn { height: 43px; }
-  .studio__stage { padding: 0; height: min(56.25vw, 38dvh); }
+  .studio__stage { height: min(56.25vw, 38dvh); }
   .studio__bar { padding: 0 10px 4px; border: 0; }
   .track { margin-inline: 4px; }
   .studio__ink { grid-area: ink; justify-self: stretch; justify-content: space-between; height: 44px; padding: 0 2px; border: 0; border-top: 1px solid var(--line); }
-  .studio__rail { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 2px; padding: 4px; border: 0; border-block: 1px solid var(--line); }
+  .studio__rail { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; padding: 4px; border: 0; border-block: 1px solid var(--line); }
   .rail-set { display: contents; }
   .rail-btn, .rail-btn span { display: grid; }
-  .rail-btn { height: 44px; gap: 4px; }
+  .rail-btn, .rail-btn--main + .rail-btn { height: 44px; gap: 4px; margin-top: 0; }
   .studio .rail-btn span { font-size: 9px; }
   .studio__panel { border: 0; }
   .panel-list > .is-now::before { left: -16px; }
@@ -229,7 +261,7 @@ li:hover > .row .row__tools, .row__tools:focus-within { opacity: 1; }
   .vod-saved-date { display: none; }
 }
 @media (max-width: 700px) and (orientation: portrait) {
-  .studio__rail { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .studio__rail { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .controls { justify-content: space-between; gap: 0; }
   .controls__time { margin-left: 4px; font-size: 12px; }
   .controls__round, #muteToggle, #fullToggle { display: none; }

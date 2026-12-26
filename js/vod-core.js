@@ -79,7 +79,7 @@
     return reviews;
   };
   const reviewText = review => ['Kixot VOD review', review.source.type === 'youtube' ? 'YouTube: https://www.youtube.com/watch?v=' + review.source.videoId : 'Local file: ' + review.source.name,
-    '', 'My points', ...review.rounds.map(round => stamp(round.time) + ' ' + round.label), '', 'My tagged mistakes',
+    ...(review.rounds.length ? ['', 'My points', ...review.rounds.map(round => stamp(round.time) + ' ' + round.label)] : []), '', 'My tagged mistakes',
     ...review.mistakes.map(mistake => stamp(mistake.time) + ' ' + mistake.type + (mistake.note ? ': ' + mistake.note : '')),
     ...(review.drawings?.length ? ['', 'My drawings', ...new Set([...review.drawings].sort((a, b) => a.time - b.time).map(item => stamp(item.time)))] : []),
     '', 'My tagged counts', ...TYPES.map(type => type + ': ' + review.mistakes.filter(item => item.type === type).length),

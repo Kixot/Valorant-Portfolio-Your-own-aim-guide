@@ -185,7 +185,7 @@
     canvas.addEventListener('contextmenu', event => { if (drawing()) event.preventDefault(); });
     return Object.freeze({
       refresh, visible,
-      setTool(next) { closeEditor(true); drop(); tool = next; canvas.classList.toggle('is-drawing', drawing()); },
+      setTool(next) { closeEditor(true); drop(); tool = next; canvas.classList.toggle('is-drawing', drawing()); canvas.classList.toggle('is-erasing', tool === 'eraser'); },
       setStyle(next) { if (next.color !== undefined) color = next.color; if (next.size !== undefined) size = next.size; },
       // A jump shows only what was drawn on that exact frame.
       jumped() { kept = from = null; },

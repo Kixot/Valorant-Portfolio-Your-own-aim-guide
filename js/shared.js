@@ -25,7 +25,7 @@
   let frame = 0, x = 0, y = 0, positioned = false, hasPointer = false, activeTarget = null;
   let focused = document.hasFocus(), nativeDialogs = 0;
   const enabled = () => fine.matches && !coarse.matches && !motion.matches;
-  const nativePlayer = target => !!target?.closest?.('iframe, video, #hudPreview, select, textarea, input:not([type="range"]):not([type="button"]):not([type="submit"])');
+  const nativePlayer = target => !!target?.closest?.('iframe, video, #screen, select, textarea, input:not([type="range"]):not([type="button"]):not([type="submit"])');
   const hide = () => {
     cancelAnimationFrame(frame);
     frame = 0;

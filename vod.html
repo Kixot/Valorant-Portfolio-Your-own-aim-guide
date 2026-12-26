@@ -120,22 +120,21 @@
     </div>
     <div class="studio__rail" id="rail" role="toolbar" aria-orientation="vertical" aria-label="Review tools">
       <div class="rail-set">
-        <button type="button" class="rail-btn" data-tool="pointer" aria-pressed="true" aria-label="Select" title="Select (V)"><svg class="ico" aria-hidden="true"><use href="#i-pointer"/></svg><span>select</span></button>
-        <button type="button" class="rail-btn" data-tool="pen" aria-pressed="false" aria-label="Pen" title="Pen (P)"><svg class="ico" aria-hidden="true"><use href="#i-pen"/></svg><span>pen</span></button>
-        <button type="button" class="rail-btn" data-tool="line" aria-pressed="false" aria-label="Line" title="Line (L)"><svg class="ico" aria-hidden="true"><use href="#i-line"/></svg><span>line</span></button>
-        <button type="button" class="rail-btn" data-tool="arrow" aria-pressed="false" aria-label="Arrow" title="Arrow (A)"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg><span>arrow</span></button>
-        <button type="button" class="rail-btn" data-tool="circle" aria-pressed="false" aria-label="Circle" title="Circle (C)"><svg class="ico" aria-hidden="true"><use href="#i-circle"/></svg><span>circle</span></button>
-        <button type="button" class="rail-btn" data-tool="box" aria-pressed="false" aria-label="Box" title="Box (B)"><svg class="ico" aria-hidden="true"><use href="#i-box"/></svg><span>box</span></button>
-        <button type="button" class="rail-btn" data-tool="text" aria-pressed="false" aria-label="Text" title="Text (W)"><svg class="ico" aria-hidden="true"><use href="#i-text"/></svg><span>text</span></button>
-        <button type="button" class="rail-btn" data-tool="eraser" aria-pressed="false" aria-label="Eraser" title="Eraser (E)"><svg class="ico" aria-hidden="true"><use href="#i-eraser"/></svg><span>eraser</span></button>
+        <button type="button" class="rail-btn" data-tool="pointer" aria-pressed="true" aria-label="Select" title="Select (V)"><svg class="ico" aria-hidden="true"><use href="#i-pointer"/></svg><span>select</span><kbd aria-hidden="true">V</kbd></button>
+        <button type="button" class="rail-btn" data-tool="pen" aria-pressed="false" aria-label="Pen" title="Pen (P)"><svg class="ico" aria-hidden="true"><use href="#i-pen"/></svg><span>pen</span><kbd aria-hidden="true">P</kbd></button>
+        <button type="button" class="rail-btn" data-tool="line" aria-pressed="false" aria-label="Line" title="Line (L)"><svg class="ico" aria-hidden="true"><use href="#i-line"/></svg><span>line</span><kbd aria-hidden="true">L</kbd></button>
+        <button type="button" class="rail-btn" data-tool="arrow" aria-pressed="false" aria-label="Arrow" title="Arrow (A)"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg><span>arrow</span><kbd aria-hidden="true">A</kbd></button>
+        <button type="button" class="rail-btn" data-tool="circle" aria-pressed="false" aria-label="Circle" title="Circle (C)"><svg class="ico" aria-hidden="true"><use href="#i-circle"/></svg><span>circle</span><kbd aria-hidden="true">C</kbd></button>
+        <button type="button" class="rail-btn" data-tool="box" aria-pressed="false" aria-label="Box" title="Box (B)"><svg class="ico" aria-hidden="true"><use href="#i-box"/></svg><span>box</span><kbd aria-hidden="true">B</kbd></button>
+        <button type="button" class="rail-btn" data-tool="text" aria-pressed="false" aria-label="Text" title="Text (W)"><svg class="ico" aria-hidden="true"><use href="#i-text"/></svg><span>text</span><kbd aria-hidden="true">W</kbd></button>
+        <button type="button" class="rail-btn" data-tool="eraser" aria-pressed="false" aria-label="Eraser" title="Eraser (E)"><svg class="ico" aria-hidden="true"><use href="#i-eraser"/></svg><span>eraser</span><kbd aria-hidden="true">E</kbd></button>
       </div>
       <div class="rail-set">
-        <button type="button" class="rail-btn" id="tagMistake" aria-label="Tag a mistake" title="Tag a mistake (T)" disabled><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg><span>mistake</span></button>
-        <button type="button" class="rail-btn" id="markRound" aria-label="Mark a point" title="Mark a point (K)" disabled><svg class="ico" aria-hidden="true"><use href="#i-point"/></svg><span>point</span></button>
+        <button type="button" class="rail-btn rail-btn--main" id="tagMistake" aria-label="Tag a mistake" title="Tag a mistake (T)" disabled><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg><span>mistake</span><kbd aria-hidden="true">T</kbd></button>
       </div>
       <div class="rail-set">
-        <button type="button" class="rail-btn" data-panel="rounds" aria-expanded="false" aria-controls="panel-rounds" aria-label="Rounds" title="Rounds"><svg class="ico" aria-hidden="true"><use href="#i-rounds"/></svg><span>rounds</span></button>
-        <button type="button" class="rail-btn" data-panel="tags" aria-expanded="false" aria-controls="panel-tags" aria-label="Tags" title="Tags"><svg class="ico" aria-hidden="true"><use href="#i-tags"/></svg><span>tags</span></button>
+        <button type="button" class="rail-btn rail-btn--main" data-panel="rounds" aria-expanded="false" aria-controls="panel-rounds" aria-label="Rounds" title="Rounds"><svg class="ico" aria-hidden="true"><use href="#i-rounds"/></svg><span>rounds</span></button>
+        <button type="button" class="rail-btn rail-btn--main" data-panel="tags" aria-expanded="false" aria-controls="panel-tags" aria-label="Tags" title="Tags"><svg class="ico" aria-hidden="true"><use href="#i-tags"/></svg><span>tags</span></button>
         <button type="button" class="rail-btn" data-panel="summary" aria-expanded="false" aria-controls="panel-summary" aria-label="Summary" title="Summary"><svg class="ico" aria-hidden="true"><use href="#i-summary"/></svg><span>summary</span></button>
       </div>
     </div>
@@ -173,10 +172,19 @@
         </div>
         <div id="manualShare" hidden><label for="shareText">Copy my notes</label><textarea id="shareText" rows="8" readonly></textarea><button class="panel-btn" id="closeShare" type="button">Close</button></div>
         <p class="panel__status" data-vod-storage role="status"></p>
-        <details class="keys"><summary>Shortcuts</summary><dl>
-          <dt>Space</dt><dd>play or pause</dd><dt>Left, Right</dt><dd>5 seconds</dd><dt>, .</dt><dd>one frame</dd><dt>[ ]</dt><dd>last or next round</dd><dt>T</dt><dd>tag a mistake</dd><dt>K</dt><dd>mark a point</dd><dt>Delete</dt><dd>remove the drawing</dd><dt>V P L A C B W E</dt><dd>drawing tools</dd><dt>Ctrl+Z</dt><dd>undo a drawing</dd><dt>M</dt><dd>mute</dd><dt>F</dt><dd>fullscreen</dd>
-        </dl></details>
       </section>
+      <details class="keys" id="keys" open><summary>Shortcuts</summary><dl>
+        <div><dt>Space</dt><dd>play</dd></div>
+        <div><dt>T</dt><dd>mistake</dd></div>
+        <div><dt>&larr; &rarr;</dt><dd>5 sec</dd></div>
+        <div><dt>Del</dt><dd>remove</dd></div>
+        <div><dt>, .</dt><dd>frame</dd></div>
+        <div><dt>Ctrl Z</dt><dd>undo</dd></div>
+        <div><dt>[ ]</dt><dd>round</dd></div>
+        <div><dt>M</dt><dd>mute</dd></div>
+        <div><dt>F</dt><dd>fullscreen</dd></div>
+        <div><dt>Esc</dt><dd>stop tool</dd></div>
+      </dl></details>
     </div>
     <div class="studio__stage" id="stage">
       <div class="screen" id="screen">

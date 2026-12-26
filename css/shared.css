@@ -34,15 +34,23 @@ main, .section, .spot, .wrap, .gun-card, .agent-card, .agent-card__body { min-wi
 
 /* Pointer coordinates are never transitioned or interpolated. */
 html.cur-on, html.cur-on body, html.cur-on * { cursor: none !important; }
-#cur { transition: none; z-index: 11000; }
+/* A black edge keeps the white cursor visible on white buttons and bright video. */
+#cur {
+  transition: none; z-index: 11000; width: 16px; height: 16px; margin: -8px 0 0 -8px;
+  background:
+    linear-gradient(#fff, #fff) center / 12px 2px no-repeat, linear-gradient(#fff, #fff) center / 2px 12px no-repeat,
+    linear-gradient(#000, #000) center / 16px 4px no-repeat, linear-gradient(#000, #000) center / 4px 16px no-repeat;
+}
 #cur.is-hover { background: none; }
 #cur::after {
   content: '';
   position: absolute;
   left: 4px;
   top: 4px;
-  width: 4px;
-  height: 4px;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border: 2px solid #000;
   background: #fff;
   opacity: 0;
 }

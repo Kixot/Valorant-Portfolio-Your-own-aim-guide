@@ -25,13 +25,13 @@
   const analytics = (event, params = {}) => window.KixotAnalytics?.track(event, { video_source: current?.source.type, ...params });
   const typing = node => !!node?.closest?.('input:not([type="range"]):not([type="radio"]), textarea, select, [contenteditable="true"]');
 
-  const prefs = { color: 0, size: 2, volume: 60, muted: false };
+  const prefs = { color: 0, size: 2, volume: 60, muted: false, keys: true };
   try {
     const saved = JSON.parse(localStorage.getItem(prefsKey) || 'null');
     if (Number.isInteger(saved?.color) && core.COLORS[saved.color]) prefs.color = saved.color;
     if ([1, 2, 3].includes(saved?.size)) prefs.size = saved.size;
     if (Number.isFinite(saved?.volume)) prefs.volume = Math.min(100, Math.max(0, Math.round(saved.volume)));
-    prefs.muted = saved?.muted === true;
+    prefs.muted = saved?.muted === true; prefs.keys = saved?.keys !== false;
   } catch { /* Keep the defaults when storage is unavailable or damaged. */ }
   const savePrefs = () => { try { localStorage.setItem(prefsKey, JSON.stringify(prefs)); } catch { /* this visit only */ } };
 
@@ -102,9 +102,11 @@
     if (target) adapter.seek(target.start);
   };
   const fit = () => {
-    const stage = $('stage'), style = getComputedStyle(stage), width = stage.clientWidth - parseFloat(style.paddingLeft) * 2, height = stage.clientHeight - parseFloat(style.paddingTop) * 2;
+    const { clientWidth: width, clientHeight: height } = $('stage'), scale = devicePixelRatio || 1, screen = $('screen').style;
     const ratio = local.videoWidth && local.videoHeight ? local.videoWidth / local.videoHeight : 16 / 9, fitted = Math.max(1, Math.min(width, height * ratio));
-    $('screen').style.width = Math.floor(fitted) + 'px'; $('screen').style.height = Math.floor(fitted / ratio) + 'px';
+    // Whole screen pixels only: a video that sits half a pixel off is drawn blurred.
+    const whole = value => Math.floor(value * scale + .01) / scale, w = whole(fitted), h = whole(fitted / ratio);
+    screen.width = w + 'px'; screen.height = h + 'px'; screen.left = whole((width - w) / 2) + 'px'; screen.top = whole((height - h) / 2) + 'px';
     layer.refresh(true); renderMarks();
   };
   let shownRound = null, tickFrame = 0;
@@ -147,6 +149,28 @@
   };
   const toggleMute = () => { const silent = prefs.muted || prefs.volume === 0; prefs.muted = !silent; if (silent && !prefs.volume) prefs.volume = 60; applySound(); savePrefs(); };
   const toggleFull = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => message('This browser blocked fullscreen.')); };
+  // In fullscreen the video has the whole screen. The tools lie over it and leave
+  // after a moment, or while drawing until the pointer goes back to an edge.
+  let full = false, awayTimer = 0, panelBefore = null, lastSpot = '';
+  const rest = () => {
+    if (!full) return;
+    if (panel || studio.querySelector('.studio__top:hover, .studio__ink:hover, .studio__rail:hover, .studio__bar:hover')) { wake(); return; }
+    studio.classList.add('is-away');
+  };
+  const wake = (stay = 2000) => { studio.classList.remove('is-away'); clearTimeout(awayTimer); if (full) awayTimer = setTimeout(rest, stay); };
+  document.addEventListener('fullscreenchange', () => {
+    const next = !!document.fullscreenElement && !studio.hidden; if (next === full) return;
+    full = next; studio.classList.toggle('is-full', full);
+    if (full) { panelBefore = panel; setPanel(null); } else if (!panel && !studio.hidden) setPanel(panelBefore);
+    fit(); wake();
+  });
+  studio.addEventListener('pointermove', event => {
+    const spot = event.clientX + ',' + event.clientY; if (!full || spot === lastSpot) return; lastSpot = spot;
+    const edge = event.clientX < 100 || event.clientY < 70 || event.clientY > innerHeight - 120;
+    if (tool === 'pointer' ? true : edge && !event.buttons) wake();
+  });
+  studio.addEventListener('pointerdown', event => { if (!full) return; if (event.target === $('inkCanvas')) { clearTimeout(awayTimer); rest(); } else wake(); });
+  local.addEventListener('dblclick', toggleFull);
 
   /* ---------- toolbar and panel ---------- */
   const setTool = next => {
@@ -157,8 +181,8 @@
   const setPanel = next => {
     panel = next;
     each('[data-panel]', node => node.setAttribute('aria-expanded', String(node.dataset.panel === next)));
-    each('#studioPanel > .panel', node => { node.hidden = node.id !== 'panel-' + next; });
-    $('studioPanel').hidden = !next; $('studioPanel').scrollTop = 0; studio.classList.toggle('has-panel', !!next); fit();
+    each('#studioPanel > .panel', node => { node.hidden = node.id !== 'panel-' + next; node.scrollTop = 0; });
+    $('studioPanel').hidden = !next; studio.classList.toggle('has-panel', !!next); fit();
   };
   const syncInk = () => {
     layer.setStyle(prefs); $('inkColors').style.setProperty('--ink', core.COLORS[prefs.color]);
@@ -188,7 +212,7 @@
     render(); message(''); $('localFile').focus({ preventScroll: true });
   };
   const syncControls = () => {
-    ['markRound', 'tagMistake', 'playToggle', 'back5', 'next5', 'frameBack', 'frameNext', 'seekBar', 'saveFrame', 'inkSave'].forEach(id => { $(id).disabled = !loaded; });
+    ['tagMistake', 'playToggle', 'back5', 'next5', 'frameBack', 'frameNext', 'seekBar', 'saveFrame', 'inkSave'].forEach(id => { $(id).disabled = !loaded; });
     each('[data-tool]:not([data-tool="pointer"])', node => { node.disabled = !loaded; });
     const rounds = !!sortedRounds().length; $('prevRound').disabled = $('nextRound').disabled = !loaded || !rounds;
     $('inkUndo').disabled = !past.length; $('inkRedo').disabled = !future.length;
@@ -290,7 +314,8 @@
       line.append(go, tools); row.appendChild(line); host.appendChild(row);
     });
   };
-  // Mistakes, points and drawings share one list, in the order they happen.
+  // Mistakes and drawings share one list, in the order they happen, with any points saved
+  // in older reviews.
   const entries = () => [
     ...current.mistakes.map(item => ({ kind: 'mistake', icon: 'flag', time: item.time, title: item.type, note: item.note, item })),
     ...current.rounds.map(item => ({ kind: 'point', icon: 'point', time: item.time, title: item.label, item })),
@@ -425,11 +450,6 @@
     if (playAfterTag && loaded) local.play()?.catch(() => {});
     playAfterTag = false;
   };
-  const markPoint = () => {
-    const value = adapter.currentTime(); if (value === null) return;
-    if (current.rounds.length >= 1000) { message('Point limit reached. Export this review first.'); return; }
-    current.rounds.push({ id: uid(), time: value, label: 'Point ' + current.nextRound++ }); if (save()) message('Point marked at ' + core.stamp(value) + '.'); analytics('round_marked');
-  };
   core.TYPES.forEach((type, index) => {
     const label = element('label'), radio = element('input'); radio.type = 'radio'; radio.name = 'mistakeType'; radio.value = type; label.title = 'Press ' + (index + 1); label.append(radio, element('span', type));
     // Picking with the mouse moves straight on to the note; Enter then saves.
@@ -487,7 +507,7 @@
   each('[data-tool]', node => node.addEventListener('click', () => setTool(node.dataset.tool)));
   each('[data-panel]', node => node.addEventListener('click', () => setPanel(panel === node.dataset.panel ? null : node.dataset.panel)));
   const clicks = {
-    closeStudio, tagMistake: openTag, markRound: markPoint, cancelMistake: closeTag, playToggle: togglePlay, back5: () => skip(-5), next5: () => skip(5), frameBack: () => stepFrame(-1), frameNext: () => stepFrame(1),
+    closeStudio, tagMistake: openTag, cancelMistake: closeTag, playToggle: togglePlay, back5: () => skip(-5), next5: () => skip(5), frameBack: () => stepFrame(-1), frameNext: () => stepFrame(1),
     prevRound: () => jumpRound(-1), nextRound: () => jumpRound(1), muteToggle: toggleMute, fullToggle: toggleFull, inkUndo: () => travel(past, future), inkRedo: () => travel(future, past), inkSave: saveFrame, saveFrame,
     inkClear: removeShown, inkRemove: removeShown,
     cancelRoundAnalysis: () => {
@@ -509,14 +529,15 @@
   $('volume').addEventListener('change', savePrefs);
   $('speed').addEventListener('change', () => { local.playbackRate = Number($('speed').value); $('speed').blur(); });
   $('hudOptions').addEventListener('toggle', () => { $('hudPreview').hidden = !$('hudOptions').open || !loaded; if ($('hudOptions').open) setTool('pointer'); });
+  $('keys').open = prefs.keys; $('keys').addEventListener('toggle', () => { prefs.keys = $('keys').open; savePrefs(); });
   $('fullToggle').hidden = !document.fullscreenEnabled;
   new ResizeObserver(() => { if (!studio.hidden) fit(); }).observe($('stage'));
 
   const toolKeys = { v: 'pointer', p: 'pen', l: 'line', a: 'arrow', c: 'circle', b: 'box', w: 'text', e: 'eraser' };
-  const keys = { t: openTag, k: markPoint, m: toggleMute, f: toggleFull, ',': () => stepFrame(-1), '.': () => stepFrame(1), '[': () => jumpRound(-1), ']': () => jumpRound(1) };
+  const keys = { t: openTag, m: toggleMute, f: toggleFull, ',': () => stepFrame(-1), '.': () => stepFrame(1), '[': () => jumpRound(-1), ']': () => jumpRound(1) };
   document.addEventListener('keydown', event => {
     if (studio.hidden || event.defaultPrevented || typing(event.target)) return;
-    const key = event.key.toLowerCase(), run = action => { event.preventDefault(); action(); };
+    const key = event.key.toLowerCase(), run = action => { event.preventDefault(); action(); }; if (full) wake(1500);
     if (event.ctrlKey || event.metaKey) {
       if (event.altKey) return;
       if (key === 'z') run(() => event.shiftKey ? travel(future, past) : travel(past, future)); else if (key === 'y') run(() => travel(future, past));
