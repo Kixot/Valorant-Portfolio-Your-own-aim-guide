@@ -5,6 +5,7 @@ Plain HTML, CSS and JavaScript, with an optional private Node service for round 
 - `index.html`: existing hero, portfolio and Dojo/VOD previews.
 - `dojo.html`: mode chooser, quick start, plan builder, range sensitivity and local progress.
 - `vod.html`: review of the player's own recordings in a full-screen review room: on-device round detection, drawing on the video, mistake tags and local saves.
+- `scenarios.html`: playable 3D clutch rounds. Maps, agents, utility and names are original to Kixot and use no Riot assets. `js/scen-maps.js` is the map data, `scen-core.js` the layout, routes, hiding places and fairness review, `scen-agents.js` agents and guns, `scen-game.js` the rules, opponents and verdict (no page or graphics, so tests can play it), `scen-check.js` a stand-in player that must win a round before it is offered, `scen-world.js`, `scen-render.js`, `scen-people.js`, `scen-guns.js`, `scen-kit.js` and `scen-fx.js` the 3D, `scen-view.js` the live camera, `scen-setup.js`, `scen-cross.js` and `scen-keys.js` the setup screen, crosshair and keybinds, `scen-sound.js` generated sounds, and `scenarios.js` the page. Models and textures in `assets/scenarios/` come from Microsoft Rocketbox (MIT) and Poly Haven (CC0); see `CREDITS.txt` there. The utility demos in `assets/scenarios/ui/` are 1080p recordings of the real game.
 - `css/`, `js/`, `assets/`: styles, behavior and existing site assets.
 - `training.html` and `pages/training.html`: compatibility redirects to the Dojo.
 
@@ -22,7 +23,7 @@ Sensitivity uses 0.07 degrees per raw mouse count per sens point for Valorant. T
 
 Mouse look preserves complete finite input batches, with no per-event clipping or frame-time multiplier. All views show the full 103-degree field of view. Desktop windowed mode compensates mouse movement for its smaller display area to preserve fullscreen's on-screen aim speed without cropping the view. Fullscreen input and touch controls stay unchanged. Projection and compensation update when the window or range element changes size. The range reports when raw input is unavailable or cannot be verified, and keeps that warning while sensitivity is edited. See [sensitivity validation](docs/sensitivity.md).
 
-Public routes are `/`, `/dojo` and `/vod`. Vercel serves the existing HTML files at those paths and redirects old `.html` and training links, preserving query parameters. The local preview uses the same routes. Canonical URLs, social metadata, the sitemap and navigation all use the clean routes.
+Public routes are `/`, `/dojo`, `/vod` and `/scenarios`. Vercel serves the existing HTML files at those paths and redirects old `.html` and training links, preserving query parameters. The local preview uses the same routes. Canonical URLs, social metadata, the sitemap and navigation all use the clean routes.
 
 Progress uses `kixot_drill_progress_v1` with a versioned JSON schema. Completed runs record date, mode, difficulty, DPI, sens, score and accuracy. Imports validate the complete file and merge unique run IDs. Invalid storage is preserved; unavailable or full storage keeps new results in memory for export. Clear requires confirmation. Exports are JSON, with no account or network storage.
 

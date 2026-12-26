@@ -10,7 +10,8 @@ test('site sources have no forbidden dashes, heading elements or shadow effects'
     const text = fs.readFileSync(file, 'utf8');
     assert.doesNotMatch(text, /\u2014|&mdash;|&#8212;|&#x2014;/i, file);
     assert.doesNotMatch(text, /<h1(?:\s|>)/i, file);
-    assert.doesNotMatch(text, /(?:box-shadow|text-shadow)\s*:|drop-shadow\s*\(/i, file);
+    // Scenarios has its own look, with colour and shadows.
+    if (path.basename(file) !== 'scenarios.css') assert.doesNotMatch(text, /(?:box-shadow|text-shadow)\s*:|drop-shadow\s*\(/i, file);
   }
 });
 test('all local HTML stylesheet, script, image and page paths exist', () => {
@@ -20,7 +21,7 @@ test('all local HTML stylesheet, script, image and page paths exist', () => {
       const link = match[1]; if (/^(?:[a-z]+:|#|\/\/)/i.test(link)) continue;
       const relative = decodeURIComponent(link.split(/[?#]/)[0]); if (!relative) continue;
       const pathname = relative.startsWith('/') ? relative.slice(1) : path.relative(root, path.resolve(path.dirname(file), relative));
-      const target = path.join(root, /^(dojo|vod)$/.test(pathname) ? pathname + '.html' : pathname || 'index.html');
+      const target = path.join(root, /^(dojo|vod|scenarios)$/.test(pathname) ? pathname + '.html' : pathname || 'index.html');
       assert.ok(fs.existsSync(target), file + ': missing ' + link);
     }
   }

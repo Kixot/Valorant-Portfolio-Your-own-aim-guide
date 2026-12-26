@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scenarios | Kixot</title>
+  <meta name="description" content="Clutch rounds in 3D on original Kixot maps, with a verdict on how you played each one." />
+  <link rel="canonical" href="https://www.kixotgg.com/scenarios" />
+  <meta property="og:site_name" content="Kixot" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Scenarios | Kixot" />
+  <meta property="og:description" content="Clutch rounds in 3D on original Kixot maps, with a verdict on how you played each one." />
+  <meta property="og:url" content="https://www.kixotgg.com/scenarios" />
+  <meta property="og:image" content="https://www.kixotgg.com/assets/img/og.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Kixot wordmark on a black background" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Scenarios | Kixot" />
+  <meta name="twitter:description" content="Clutch rounds in 3D on original Kixot maps, with a verdict on how you played each one." />
+  <meta name="twitter:image" content="https://www.kixotgg.com/assets/img/og.png" />
+  <meta name="twitter:image:alt" content="Kixot wordmark on a black background" />
+  <meta name="theme-color" content="#000000" />
+  <link rel="stylesheet" href="css/site.css" />
+  <link rel="stylesheet" href="css/shared.css" />
+  <link rel="stylesheet" href="css/navigation.css" />
+  <link rel="stylesheet" href="css/scenarios.css" />
+  <link rel="icon" type="image/png" sizes="96x96" href="assets/favicon-96.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/favicon-192.png" />
+  <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48 96x96" href="favicon.ico" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "url": "https://www.kixotgg.com/scenarios",
+  "name": "Scenarios | Kixot",
+  "isPartOf": {
+    "@type": "WebSite",
+    "@id": "https://www.kixotgg.com/#website",
+    "url": "https://www.kixotgg.com/",
+    "name": "Kixot"
+  },
+  "description": "Clutch rounds in 3D on original Kixot maps, with a verdict on how you played each one.",
+  "isAccessibleForFree": true,
+  "creator": {
+    "@type": "Person",
+    "@id": "https://www.kixotgg.com/#kixot",
+    "name": "Kixot"
+  }
+}
+  </script>
+</head>
+<body class="tool-page scen-page">
+  <div id="cur" aria-hidden="true"></div>
+  <header>
+  <nav class="ff" aria-label="Site">
+    <div class="ff__folder">
+      <div class="ff__back"></div>
+      <button type="button" class="ff__front" aria-label="Open site menu" aria-expanded="false" aria-controls="siteMenu"><span class="ff__label">Kixot</span></button>
+      <div class="ff__items" id="siteMenu">
+        <a class="ff__item" href="/#top" data-section="top">home</a>
+        <a class="ff__item" href="/#about" data-section="about">about</a>
+        <a class="ff__item" href="/dojo">dojo</a>
+        <a class="ff__item" href="/vod">vod review</a>
+        <a class="ff__item" href="/scenarios" aria-current="page">scenarios</a>
+        <a class="ff__item ff__item--cta" href="https://www.youtube.com/kixot" target="_blank" rel="noopener">subs</a>
+      </div>
+    </div>
+  </nav>
+  <a class="rbtn dojo-home" href="/">Back to home</a>
+  </header>
+
+  <main class="scen lobby" id="setup">
+    <div class="lobby__back" id="sky" aria-hidden="true"></div>
+    <div class="lobby__title" role="heading" aria-level="1">Scenarios</div>
+    <nav class="lobby__tabs" id="tabs" aria-label="Round setup"></nav>
+    <div class="lobby__hero"><img id="hero" alt="" /><span class="lobby__mark" id="heroMark" aria-hidden="true" hidden>?</span><div class="lobby__name"><b id="heroName"></b><span id="heroTitle"></span></div></div>
+    <section class="lobby__tray" id="tray" aria-label="Options"></section>
+    <div class="lobby__bar"><p class="lobby__status" id="setupStatus" role="status"></p><button class="go go--quiet" id="chaosBtn" type="button">Random everything</button><button class="go" id="startBtn" type="button">Play</button></div>
+  </main>
+
+  <div class="stage" id="stage" hidden>
+    <canvas id="scene"></canvas><div class="stage__cover" id="cover"></div>
+    <div class="hud" id="hud" aria-hidden="true">
+      <div class="hud__scope" id="scope"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="hud__aim" id="aim"></div><div class="hud__mark" id="mark"></div><div id="blind"></div><p class="hud__blind">Flashed</p><div class="hud__from" id="from"></div>
+      <div class="hud__top"><span class="hud__foes" id="foes"></span><b id="clock"></b><span id="goal"></span></div>
+      <canvas class="hud__map" id="miniMap" width="500" height="434"></canvas><p class="hud__room" id="room"></p>
+      <div class="hud__life"><b id="hp"></b><small id="armour"></small><span class="hud__bar"><i id="hpBar"></i></span></div>
+      <div class="hud__kit" id="kit"></div>
+      <div class="hud__ammo"><b id="ammo"></b><small id="spare"></small><span id="gunName"></span></div>
+      <p class="hud__prompt" id="prompt"></p><div class="hud__work" id="work"><i id="workFill"></i><em></em><span id="workText"></span></div><p class="hud__note" id="note"></p>
+    </div>
+    <div class="intro" id="intro" hidden></div>
+    <div class="tour" id="tour" hidden></div>
+    <div class="card" id="card" role="dialog" aria-modal="true" aria-labelledby="cardTitle" hidden>
+      <div class="card__box"><p class="card__kicker" id="cardKicker"></p><div role="heading" aria-level="2" class="card__title" id="cardTitle"></div><div class="card__body" id="cardBody"></div><div class="card__actions" id="cardActions"></div></div>
+    </div>
+  </div>
+
+  <script src="js/analytics.js" defer></script>
+  <script src="js/shared.js" defer></script>
+  <script src="js/navigation.js" defer></script>
+  <script src="js/sensitivity.js" defer></script>
+  <script src="assets/vendor/three/three.min.js" defer></script>
+  <script src="js/scen-maps.js" defer></script>
+  <script src="js/scen-core.js" defer></script>
+  <script src="js/scen-agents.js" defer></script>
+  <script src="js/scen-game.js" defer></script>
+  <script src="js/scen-check.js" defer></script>
+  <script src="js/scen-assets.js" defer></script>
+  <script src="js/scen-render.js" defer></script>
+  <script src="js/scen-world.js" defer></script>
+  <script src="js/scen-people.js" defer></script>
+  <script src="js/scen-guns.js" defer></script>
+  <script src="js/scen-kit.js" defer></script>
+  <script src="js/scen-fx.js" defer></script>
+  <script src="js/scen-view.js" defer></script>
+  <script src="js/scen-sound.js" defer></script>
+  <script src="js/scen-keys.js" defer></script>
+  <script src="js/scen-cross.js" defer></script>
+  <script src="js/scen-setup.js" defer></script>
+  <script src="js/scenarios.js" defer></script>
+</body>
+</html>
