@@ -145,7 +145,7 @@
     const bulbs = stage.level.bulbs && light.lamps > 1 ? Array.from({ length: stage.level.bulbs }, () => { const bulb = new T.PointLight(color('#ffc27a'), 0, 9, 2); bulb.userData.at = null; group.add(bulb); return bulb; }) : []; const glide = (eye, dt) => { if (!bulbs.length) return; const near = glows.map(glow => [glow, (glow[0] - eye.x) ** 2 + (glow[2] - eye.z) ** 2]).sort((a, b) => a[1] - b[1]).slice(0, bulbs.length).map(item => item[0]), idle = near.filter(glow => !bulbs.some(bulb => bulb.userData.at === glow)); for (const bulb of bulbs) { const stay = near.includes(bulb.userData.at); if (stay) bulb.intensity += (light.lamps * .42 - bulb.intensity) * Math.min(1, dt * 5); else { bulb.intensity -= Math.min(bulb.intensity, dt * 8); if (bulb.intensity < .02 && idle.length) { bulb.userData.at = idle.shift(); const [x, y, z, turn] = bulb.userData.at; bulb.position.set(x + Math.sin(turn) * .25, y - .1, z + Math.cos(turn) * .25); } } } };
     const fog = new T.Fog(color(light.fog), light.near, light.far); group.updateMatrixWorld(true);
     // Windows. Six pictures are taken from the middle of each room; the glass looks them up along the reflected ray, corrected for the size of the room.
-    const probes = new Map(); if (panes.length) {
+    const probes = new Map(); if (panes.length && !stage.level.probe) { const mesh = new T.InstancedMesh(new T.PlaneGeometry(1, 1), keep(new T.MeshLambertMaterial({ color: color('#3a444d') })), panes.length), up = new T.Vector3(0, 1, 0); panes.forEach((pane, i) => mesh.setMatrixAt(i, new T.Matrix4().compose(new T.Vector3(pane.x + pane.out[0] * .02, 1.645, pane.z + pane.out[1] * .02), new T.Quaternion().setFromAxisAngle(up, pane.turn), new T.Vector3(pane.w, 1.11, 1)))); mesh.castShadow = false; mesh.userData.eased = true; mesh.frustumCulled = false; group.add(mesh); } else if (panes.length) {
       const glass = new T.PlaneGeometry(1, 1), up = new T.Vector3(0, 1, 0), base = new T.Matrix4(), turnTo = new T.Quaternion(), by = new Map(); panes.forEach(pane => { if (!by.has(pane.room)) by.set(pane.room, []); by.get(pane.room).push(pane); }); const scene = new T.Scene(); scene.environment = env; scene.fog = fog; scene.add(group);
       const before = { target: renderer.getRenderTarget(), auto: renderer.autoClear, tone: renderer.toneMapping, shadow: renderer.shadowMap.autoUpdate }, quiet = stage.quiet(); renderer.autoClear = true; renderer.toneMapping = T.NoToneMapping; renderer.shadowMap.autoUpdate = true; renderer.shadowMap.needsUpdate = true;
       for (const [room, list] of by) {
@@ -165,6 +165,8 @@
       }
       scene.remove(group); probes.forEach(item => group.add(item.mesh)); quiet(); renderer.setRenderTarget(before.target); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.shadowMap.autoUpdate = before.shadow; renderer.shadowMap.needsUpdate = true;
     }
+    // Nothing here moves, and each kind of shape gets its own shadow material, so neither is worked out again every frame.
+    const many = keep(new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking })); group.traverse(node => { if (!node.isMesh) return; node.updateMatrix(); node.matrixAutoUpdate = false; if (node.isInstancedMesh) node.customDepthMaterial = many; });
     const dispose = () => { group.traverse(node => { if (node.geometry && !node.isInstancedMesh) node.geometry.dispose(); if (node.isInstancedMesh) node.dispose?.(); }); made.forEach(thing => thing.dispose()); sun.shadow.map?.dispose(); };
     return { group, sun, fog, env, light, sun, dir, dispose, letters, glide };
   };

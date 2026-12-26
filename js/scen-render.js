@@ -3,7 +3,7 @@
   // The picture pipeline: a small depth and normal pass, ambient occlusion, the lit scene, bodies seen through
   // walls, your own hands, then light bloom, filmic colour and film grain. Every step can be switched off for slower PCs.
   const T = scope.THREE;
-  const LEVELS = { high: { probe: 256, ao: true, bloom: true, mirror: true, bulbs: 4, samples: 4, ratio: 1.5, shadows: 4096, every: 12, smoke: 26 }, medium: { probe: 192, ao: true, bloom: true, mirror: false, bulbs: 2, samples: 0, ratio: 1, shadows: 2048, every: 16, smoke: 16 }, low: { probe: 96, ao: false, mirror: false, bulbs: 0, bloom: false, samples: 0, ratio: .8, shadows: 2048, every: 33, smoke: 9 } };
+  const LEVELS = { high: { probe: 256, ao: true, bloom: true, mirror: true, bulbs: 4, samples: 4, ratio: 1.5, shadows: 4096, every: 12, smoke: 26 }, medium: { probe: 192, ao: true, bloom: true, mirror: false, bulbs: 2, samples: 0, ratio: 1, shadows: 2048, every: 16, smoke: 16 }, low: { probe: 96, ao: false, mirror: false, bulbs: 0, bloom: false, samples: 0, ratio: .8, shadows: 2048, every: 33, smoke: 9 }, lite: { probe: 0, ao: false, mirror: false, bulbs: 0, bloom: false, samples: 0, ratio: .7, shadows: 1024, every: Infinity, smoke: 5 } };
   const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
   const create = canvas => {
     const renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); renderer.outputEncoding = T.LinearEncoding; renderer.toneMapping = T.NoToneMapping; renderer.autoClear = false; renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false; renderer.info.autoReset = false;
@@ -38,7 +38,7 @@ if (uMirrorOn > .5) { vec2 uv = gl_FragCoord.xy / uScreen + (normal.xy - geometr
       return () => { list.forEach(mesh => { scene.remove(mesh); mesh.dispose?.(); }); shape.dispose(); };
     };
     const ghost = new T.ShaderMaterial({ transparent: true, depthWrite: true, uniforms: { uColor: { value: new T.Color(1, .16, .1) }, uTime: shared.uTime }, vertexShader: `#include <common>\n#include <skinning_pars_vertex>\nvarying vec3 vN, vP; void main() {\n#include <beginnormal_vertex>\n#include <skinbase_vertex>\n#include <skinnormal_vertex>\n#include <begin_vertex>\n#include <skinning_vertex>\nvec4 p = modelViewMatrix * vec4(transformed, 1.); vP = p.xyz; vN = normalMatrix * objectNormal; gl_Position = projectionMatrix * p; }`, fragmentShader: `varying vec3 vN, vP; uniform vec3 uColor; uniform float uTime; void main() { float rim = pow(1. - abs(dot(normalize(vN), normalize(-vP))), 1.7), band = .5 + .5 * sin(gl_FragCoord.y * .35 - uTime * 7.); gl_FragColor = vec4(uColor * (.55 + rim * 2.6), .34 + rim * .6 + band * .07); }` });
-    const below = new T.PerspectiveCamera(), flipY = new T.Matrix4().makeScale(1, -1, 1), flipSelf = new T.Matrix4().makeScale(1, -1, 1), plane = new T.Plane(), clip = new T.Vector4(), edge = new T.Vector4(); const normals = new T.MeshNormalMaterial(); let level = LEVELS.high, name = 'high', targets = null, W = 0, H = 0, shadowAt = -1e9, ratio = 1, squeeze = 1;
+    const below = new T.PerspectiveCamera(), flipY = new T.Matrix4().makeScale(1, -1, 1), flipSelf = new T.Matrix4().makeScale(1, -1, 1), plane = new T.Plane(), clip = new T.Vector4(), edge = new T.Vector4(); const normals = new T.MeshNormalMaterial(); let level = LEVELS.high, name = 'high', targets = null, W = 0, H = 0, shadowAt = -Infinity, ratio = 1, squeeze = 1;
     const free = () => { if (targets) Object.values(targets).forEach(target => { target.depthTexture?.dispose(); target.dispose(); }); targets = null; };
     const size = (w, h, exact = 0) => {
       ratio = exact || Math.min(scope.devicePixelRatio || 1, level.ratio) * (level.ratio < 1 ? level.ratio : 1) * squeeze; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); const x = Math.max(2, Math.floor(w * ratio)), y = Math.max(2, Math.floor(h * ratio)); if (targets && x === W && y === H) return; free(); W = x; H = y;
@@ -48,11 +48,11 @@ if (uMirrorOn > .5) { vec2 uv = gl_FragCoord.xy / uScreen + (normal.xy - geometr
       if (level.bloom) for (const [key, by] of [['a', 4], ['b', 8], ['c', 16]]) { targets[key] = new T.WebGLRenderTarget(Math.ceil(W / by), Math.ceil(H / by), { ...half, depthBuffer: false }); targets[key + 2] = targets[key].clone(); }
       shared.uScreen.value.set(W, H);
     };
-    const setLevel = value => { if (!LEVELS[value] || value === name) return; name = value; level = LEVELS[value]; free(); W = H = 0; };
+    const setLevel = value => { if (!LEVELS[value] || value === name) return; name = value; level = LEVELS[value]; renderer.shadowMap.type = value === 'lite' ? T.BasicShadowMap : T.PCFSoftShadowMap; free(); W = H = 0; }, still = () => { shadowAt = -Infinity; };
     // hidden: things that must not cast occlusion. seen: true when someone is marked through walls.
     const render = (scene, camera, extra = {}) => {
       renderer.info.reset(); shared.uNear.value = camera.near; shared.uFar.value = camera.far; // Shadows are redrawn as often as anyone could tell, not on every frame of a fast screen.
-      const now = performance.now(); if (extra.steady || now - shadowAt >= level.every) { shadowAt = now; renderer.shadowMap.needsUpdate = true; }
+      const now = performance.now(); if ((extra.steady && level.every < Infinity) || shadowAt === -Infinity || now - shadowAt >= level.every) { shadowAt = now; renderer.shadowMap.needsUpdate = true; }
       camera.layers.set(0); shared.uAOon.value = level.ao ? 1 : 0; shared.uDepth.value = level.ao ? targets.pre.depthTexture : null;
       if (level.ao) { const back = scene.background, fog = scene.fog, shadow = renderer.shadowMap.needsUpdate, before = (extra.hidden || []).map(node => node.visible); (extra.hidden || []).forEach(node => { node.visible = false; }); scene.background = null; renderer.shadowMap.needsUpdate = false; scene.overrideMaterial = normals; renderer.setRenderTarget(targets.pre); renderer.setClearColor(0x8080ff, 1); renderer.clear(); renderer.render(scene, camera); scene.overrideMaterial = null; scene.background = back; scene.fog = fog; renderer.shadowMap.needsUpdate = shadow; (extra.hidden || []).forEach((node, i) => { node.visible = before[i]; });
         Object.assign(occlude.uniforms, { tDepth: { value: targets.pre.depthTexture }, tNormal: { value: targets.pre.texture } }); occlude.uniforms.uProj.value.copy(camera.projectionMatrix); occlude.uniforms.uInv.value.copy(camera.projectionMatrixInverse); occlude.uniforms.uSize.value.set(W, H); run(occlude, targets.ao); smooth.uniforms.tMap.value = targets.ao.texture; smooth.uniforms.tDepth.value = targets.pre.depthTexture; smooth.uniforms.uStep.value.set(2 / W, 2 / H); run(smooth, targets.ao2); shared.uAO.value = targets.ao2.texture; }
@@ -68,7 +68,7 @@ if (uMirrorOn > .5) { vec2 uv = gl_FragCoord.xy / uScreen + (normal.xy - geometr
       if (extra.alpha) renderer.setClearColor(0, 0); run(final, null);
     };
     const quiet = () => { const on = shared.uAOon.value, wet = shared.uMirrorOn.value, map = shared.uMirror.value; shared.uAOon.value = 0; shared.uMirrorOn.value = 0; shared.uMirror.value = null; return () => { shared.uAOon.value = on; shared.uMirrorOn.value = wet; shared.uMirror.value = map; }; };
-    return { renderer, shared, shade, mirror, quiet, size, setLevel, render, prime, ghost, get squeeze() { return squeeze; }, set squeeze(value) { squeeze = value; W = H = 0; }, get level() { return level; }, get name() { return name; }, get width() { return W; }, get height() { return H; } };
+    return { renderer, shared, shade, mirror, quiet, size, setLevel, still, render, prime, ghost, get squeeze() { return squeeze; }, set squeeze(value) { squeeze = value; W = H = 0; }, get level() { return level; }, get name() { return name; }, get width() { return W; }, get height() { return H; } };
   };
   scope.KixotScenRender = { create, LEVELS };
 })(globalThis);
