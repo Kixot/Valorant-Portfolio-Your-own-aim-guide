@@ -102,3 +102,6 @@ test('a shot at the head lands while they plant or defuse, and one rifle bullet 
     assert.ok(done >= 1, label + ' was never tried');
   }
 });
+test('every page with a route is on the upload list', () => {
+  const fs = require('node:fs'), path = require('node:path'), root = path.join(__dirname, '..'), listed = fs.readFileSync(path.join(root, '.vercelignore'), 'utf8').split(/\r?\n/), route = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8')).routes.find(({ dest }) => dest === '/$1.html'); for (const page of ['index', ...route.src.match(/\(([^)]+)\)/)[1].split('|')]) assert.ok(listed.includes('!' + page + '.html'), page + '.html is not uploaded');
+});
