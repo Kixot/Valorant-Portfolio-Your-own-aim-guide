@@ -1,6 +1,8 @@
 (function (scope) {
   'use strict';
   const TYPES = Object.freeze(['Bad peek', 'No utility', 'Bad crosshair placement', 'Overextended', 'Wrong rotation', 'Lost trade', 'Mistimed reload', 'Other']);
+  const TOOLS = Object.freeze(['pen', 'line', 'arrow', 'circle', 'box', 'text']);
+  const COLORS = Object.freeze(['#ffffff', '#ff4655', '#ffd23f', '#3ddc97', '#4da3ff']);
   const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
   const parseYouTube = input => {
     if (typeof input !== 'string' || input.length > 2048) return null;
@@ -39,6 +41,18 @@
       return { id: item.id, map: item.map, round: item.round, start: item.start, end: item.end, confidence: item.confidence, evidence: item.evidence, confirmed: item.confirmed };
     });
   };
+  // A drawing belongs to one moment. Points are x, y pairs in 1/10000 of the picture.
+  const validateDrawings = values => {
+    if (!Array.isArray(values) || values.length > 2000) throw new Error('Invalid drawings.');
+    const ids = new Set();
+    return values.map(item => {
+      if (!item || !text(item.id, 80) || !/^[A-Za-z0-9_-]+$/.test(item.id) || ids.has(item.id) || typeof item.time !== 'number' || time(item.time) === null || !TOOLS.includes(item.tool) || !integer(item.color, COLORS.length - 1) || !integer(item.size, 3) || item.size < 1 || !Array.isArray(item.points) || !item.points.every(point => integer(point, 10000))) throw new Error('Invalid drawing.');
+      const count = item.points.length;
+      if (item.tool === 'text' ? count !== 2 || !text(item.text, 120) || !item.text.trim() : item.tool === 'pen' ? count < 4 || count % 2 || count > 1300 : count !== 4) throw new Error('Invalid drawing.');
+      ids.add(item.id);
+      return { id: item.id, time: item.time, tool: item.tool, color: item.color, size: item.size, points: [...item.points], ...(item.tool === 'text' ? { text: item.text } : {}) };
+    });
+  };
   const validateReview = value => {
     if (!value || value.version !== 1 || !value.source || !Array.isArray(value.rounds) || !Array.isArray(value.mistakes)) throw new Error('Invalid review.');
     let source;
@@ -55,7 +69,8 @@
     const rounds = value.rounds.map(item => { const safe = entry(item); if (!text(item.label, 60) || !item.label.trim()) throw new Error('Invalid round label.'); return { ...safe, label: item.label }; });
     const mistakes = value.mistakes.map(item => { const safe = entry(item); if (!TYPES.includes(item.type) || !text(item.note, 1000)) throw new Error('Invalid mistake.'); return { ...safe, type: item.type, note: item.note }; });
     const detectedRounds = validateDetectedRounds(value.detectedRounds || []);
-    return { version: 1, key: key(source), source, updated: value.updated, nextRound: value.nextRound, rounds, mistakes, detectedRounds };
+    const drawings = validateDrawings(value.drawings || []);
+    return { version: 1, key: key(source), source, updated: value.updated, nextRound: value.nextRound, rounds, mistakes, detectedRounds, drawings };
   };
   const validateImport = data => {
     if (!data || data.version !== 1 || !Array.isArray(data.reviews) || data.reviews.length > 200) throw new Error('Use a version 1 review export.');
@@ -66,8 +81,9 @@
   const reviewText = review => ['Kixot VOD review', review.source.type === 'youtube' ? 'YouTube: https://www.youtube.com/watch?v=' + review.source.videoId : 'Local file: ' + review.source.name,
     '', 'My points', ...review.rounds.map(round => stamp(round.time) + ' ' + round.label), '', 'My tagged mistakes',
     ...review.mistakes.map(mistake => stamp(mistake.time) + ' ' + mistake.type + (mistake.note ? ': ' + mistake.note : '')),
+    ...(review.drawings?.length ? ['', 'My drawings', ...new Set([...review.drawings].sort((a, b) => a.time - b.time).map(item => stamp(item.time)))] : []),
     '', 'My tagged counts', ...TYPES.map(type => type + ': ' + review.mistakes.filter(item => item.type === type).length),
     '', 'Detected rounds (check timestamps)', ...(review.detectedRounds || []).map(item => stamp(item.start) + ' to ' + stamp(item.end) + ' Map ' + item.map + ' Round ' + item.round + (item.confirmed ? ' (confirmed)' : ' (' + item.confidence + ' confidence)'))].join('\n');
-  const api = Object.freeze({ TYPES, parseYouTube, time, stamp, key, validateReview, validateImport, validateDetectedRounds, reviewText });
+  const api = Object.freeze({ TYPES, TOOLS, COLORS, parseYouTube, time, stamp, key, validateReview, validateImport, validateDetectedRounds, validateDrawings, reviewText });
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else scope.KixotVodCore = api;
 })(globalThis);

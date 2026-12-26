@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>VOD Review | Kixot</title>
-  <meta name="description" content="Review your own Valorant recordings: round starts are found on your device, then mark points, tag mistakes and save notes." />
+  <meta name="description" content="Review your own Valorant recordings: round starts are found on your device, then draw on the video, tag mistakes and save notes." />
   <link rel="canonical" href="https://www.kixotgg.com/vod" />
   <meta property="og:site_name" content="Kixot" />
   <meta property="og:locale" content="en_US" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="VOD Review | Kixot" />
-  <meta property="og:description" content="Review your own Valorant recordings: round starts are found on your device, then mark points, tag mistakes and save notes." />
+  <meta property="og:description" content="Review your own Valorant recordings: round starts are found on your device, then draw on the video, tag mistakes and save notes." />
   <meta property="og:url" content="https://www.kixotgg.com/vod" />
   <meta property="og:image" content="https://www.kixotgg.com/assets/img/og.png" />
   <meta property="og:image:type" content="image/png" />
@@ -20,7 +20,7 @@
   <meta property="og:image:alt" content="Kixot wordmark on a black background" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="VOD Review | Kixot" />
-  <meta name="twitter:description" content="Review your own Valorant recordings: round starts are found on your device, then mark points, tag mistakes and save notes." />
+  <meta name="twitter:description" content="Review your own Valorant recordings: round starts are found on your device, then draw on the video, tag mistakes and save notes." />
   <meta name="twitter:image" content="https://www.kixotgg.com/assets/img/og.png" />
   <meta name="twitter:image:alt" content="Kixot wordmark on a black background" />
   <meta name="theme-color" content="#000000" />
@@ -44,7 +44,7 @@
     "url": "https://www.kixotgg.com/",
     "name": "Kixot"
   },
-  "description": "Review your own Valorant recordings: round starts are found on your device, then mark points, tag mistakes and save notes.",
+  "description": "Review your own Valorant recordings: round starts are found on your device, then draw on the video, tag mistakes and save notes.",
   "isAccessibleForFree": true,
   "creator": {
     "@type": "Person",
@@ -75,51 +75,18 @@
   <main id="top">
     <section class="section" aria-label="VOD Review">
       <div class="section__head"><h2 class="section__title">VOD Review</h2></div>
-      <div class="vod-card" id="vodSources">
-        <div class="vod-local-source"><label class="vod-file-label" for="localFile">Local video<input id="localFile" type="file" accept="video/*,.mp4,.webm,.ogv,.mov,.m4v" /></label></div>
-      </div>
-      <p id="vodStorageStatus" class="vod-storage" role="status" aria-live="polite"></p>
-      <p id="vodStatus" class="vod-status" role="status" aria-live="polite"></p>
-      <div class="vod-player-card">
-        <p id="activeVideo" class="vod-video-name">Choose a video</p>
-        <div class="vod-player-frame">
-          <div id="playerEmpty">Choose a video</div>
-          <video id="localPlayer" controls playsinline preload="metadata" hidden></video>
-        </div>
-        <div class="vod-player-actions"><button class="rbtn" id="markRound" type="button" disabled>Mark my point</button><button class="rbtn" id="tagMistake" type="button" disabled>Tag a mistake</button></div>
-      </div>
-      <div id="reviewWorkspace" hidden>
-        <section class="vod-card" aria-label="Detected rounds">
-          <h3>Rounds</h3><p class="vod-empty" id="analysisHelp">Round start times are detected automatically when a video loads.</p>
-          <div id="localAnalyzerOptions" hidden>
-                        <details id="hudOptions"><summary>Adjust HUD boxes</summary><p class="vod-empty">Drag a box around each score and the round timer. Keep only its digits inside.</p>
-              <label for="hudRegion">Box</label><select id="hudRegion"><option value="timer">Timer</option><option value="left">Left score</option><option value="right">Right score</option></select>
-              <canvas id="hudPreview" aria-label="HUD crop preview"></canvas>
-              <div class="hud-fields"><label>X %<input id="hudX" type="number" min="0" max="99" step="0.1" /></label><label>Y %<input id="hudY" type="number" min="0" max="99" step="0.1" /></label><label>Width %<input id="hudWidth" type="number" min="0.5" max="100" step="0.1" /></label><label>Height %<input id="hudHeight" type="number" min="0.5" max="100" step="0.1" /></label></div>
-              <button class="rbtn vod-mini" type="button" id="resetHud">Reset HUD boxes</button><p id="hudStatus" class="vod-status" role="status"></p>
-            </details>
-          </div>
-          <div class="vod-actions"><button class="rbtn" type="button" id="cancelRoundAnalysis" hidden>Stop analysis</button></div><p id="roundAnalysisStatus" class="vod-status" role="status"></p><ul class="vod-entries" id="detectedRoundList"></ul>
-        </section>
-        <form class="vod-card vod-tag-form" id="mistakeForm" hidden>
-          <label for="mistakeTime">Time (seconds or mm:ss)<input id="mistakeTime" type="text" inputmode="decimal" required maxlength="16" /></label>
-          <label for="mistakeType">Type<select id="mistakeType"></select></label>
-          <label for="mistakeNote">Note (optional)<textarea id="mistakeNote" rows="3" maxlength="1000"></textarea></label>
-          <div class="vod-actions"><button class="rbtn rbtn--solid" type="submit">Save mistake</button><button class="rbtn" id="cancelMistake" type="button">Cancel</button></div>
-        </form>
-        <div class="vod-review-grid">
-          <section class="vod-card" aria-label="My points"><h3>My points</h3><ul class="vod-entries" id="roundList"></ul></section>
-          <section class="vod-card" aria-label="Mistakes"><h3>My tagged mistakes</h3><ul class="vod-entries" id="mistakeList"></ul></section>
-        </div>
-        <section class="vod-card vod-count-section" aria-label="Common mistakes">
-          <h3>My tagged counts</h3><div class="vod-count-grid"><div id="mistakeChart" aria-hidden="true"></div><table class="vod-count-table"><caption class="sr-only">My tagged mistake counts</caption><thead><tr><th scope="col">Type</th><th scope="col">Count</th></tr></thead><tbody id="mistakeCounts"></tbody></table></div>
-        </section>
-      </div>
-      <div class="vod-card vod-actions">
-        <button class="rbtn" id="exportReviewText" type="button" disabled>Export notes</button><button class="rbtn" id="shareReview" type="button" disabled>Share text</button><button class="rbtn" id="deleteReview" type="button" disabled>Delete review</button>
-      </div>
-      <div class="vod-card" id="manualShare" hidden><label for="shareText">Copy review text</label><textarea id="shareText" rows="8" readonly></textarea><button class="rbtn" id="closeShare" type="button">Close</button></div>
-      <details class="vod-card vod-saved"><summary>Saved reviews</summary><p id="savedEmpty" class="vod-empty">No saved reviews yet.</p><ul id="savedReviews" class="vod-entries"></ul><div class="vod-actions"><button class="rbtn" id="exportAllReviews" type="button" disabled>Export all notes</button></div></details>
+      <label class="vod-drop" id="vodDrop" for="localFile">
+        <svg class="ico" aria-hidden="true"><use href="#i-film"/></svg>
+        <span class="vod-drop__big"><span class="for-mouse">Drop your match here</span><span class="for-touch">Choose your match</span></span>
+        <span class="vod-drop__small for-mouse">or click to choose a video</span>
+        <input id="localFile" type="file" accept="video/*,.mp4,.webm,.ogv,.mov,.m4v" />
+      </label>
+      <p class="vod-status" data-vod-status role="status" aria-live="polite"></p>
+      <p class="vod-storage" data-vod-storage role="status" aria-live="polite"></p>
+      <section class="vod-saved" id="vodSaved" aria-label="Saved reviews" hidden>
+        <div class="vod-saved__head"><h3>Saved reviews</h3><button class="rbtn vod-mini" id="exportAllReviews" type="button">Export all notes</button></div>
+        <ul id="savedReviews"></ul>
+      </section>
     </section>
   </main>
     <footer class="footer">
@@ -134,12 +101,117 @@
         <span class="copy-toast" id="copyToast">copied !!</span>
       </div>
     </footer>
+  <svg class="ico-sprite" width="0" height="0" aria-hidden="true"><symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol><symbol id="i-pointer" viewBox="0 0 24 24"><path d="M6 3l13 9-6 1.6L10 20z"/></symbol><symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5l3 3L8 19z"/><path d="M14 7l3 3"/></symbol><symbol id="i-line" viewBox="0 0 24 24"><path d="M5 19L19 5"/></symbol><symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 19L19 5"/><path d="M10 5h9v9"/></symbol><symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></symbol><symbol id="i-box" viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/></symbol><symbol id="i-text" viewBox="0 0 24 24"><path d="M5 7V4h14v3"/><path d="M12 4v16"/><path d="M9 20h6"/></symbol><symbol id="i-eraser" viewBox="0 0 24 24"><path d="M8.5 19.5L4 15l9.5-9.5 6 6-8 8z"/><path d="M8.5 19.5H20"/><path d="M9 10l6 6"/></symbol><symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5L4 9l4 4"/><path d="M4 9h10a5 5 0 010 10h-4"/></symbol><symbol id="i-redo" viewBox="0 0 24 24"><path d="M16 5l4 4-4 4"/><path d="M20 9H10a5 5 0 000 10h4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/></symbol><symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4"/><path d="M6 4h12l-3 4 3 4H6"/></symbol><symbol id="i-point" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></symbol><symbol id="i-rounds" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h1M4 12h1M4 18h1"/></symbol><symbol id="i-tags" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8 9h8M8 13h8M8 17h5"/></symbol><symbol id="i-summary" viewBox="0 0 24 24"><path d="M5 20v-8M12 20V4M19 20v-6"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 4v16M16 4v16" stroke-width="4"/></symbol><symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 5l-9 7 9 7z"/><path d="M6 5v14"/></symbol><symbol id="i-next" viewBox="0 0 24 24"><path d="M6 5l9 7-9 7z"/><path d="M18 5v14"/></symbol><symbol id="i-stepback" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/><path d="M18 6v12"/></symbol><symbol id="i-stepfwd" viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/><path d="M6 6v12"/></symbol><symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="M16 9a4 4 0 010 6"/><path d="M18.5 6.5a8 8 0 010 11"/></symbol><symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="M16 10l5 5M21 10l-5 5"/></symbol><symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h4l2-3h4l2 3h4v11H4z"/><circle cx="12" cy="13" r="3.4"/></symbol><symbol id="i-film" viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M10 9l5 3-5 3z"/></symbol></svg>
+  <div class="studio" id="studio" role="dialog" aria-modal="true" aria-label="Video review" tabindex="-1" hidden>
+    <div class="studio__top">
+      <button type="button" class="top-btn" id="closeStudio" title="Back to your reviews"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg><span>Back</span></button>
+      <p id="activeVideo" class="studio__name"></p>
+      <p id="vodStatus" class="studio__status" data-vod-status role="status" aria-live="polite"></p>
+    </div>
+    <div class="studio__ink" id="inkBar" role="group" aria-label="Drawing options" hidden>
+      <div class="ink-set" id="inkColors" role="group" aria-label="Colour"></div>
+      <div class="ink-set" id="inkSizes" role="group" aria-label="Thickness"></div>
+      <div class="ink-set">
+        <button type="button" class="ink-btn" id="inkUndo" aria-label="Undo" title="Undo (Ctrl+Z)"><svg class="ico" aria-hidden="true"><use href="#i-undo"/></svg></button>
+        <button type="button" class="ink-btn" id="inkRedo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><svg class="ico" aria-hidden="true"><use href="#i-redo"/></svg></button>
+        <button type="button" class="ink-btn" id="inkClear" aria-label="Clear this drawing" title="Clear this drawing"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        <button type="button" class="ink-btn" id="inkSave" aria-label="Save this frame as a picture" title="Save this frame as a picture"><svg class="ico" aria-hidden="true"><use href="#i-camera"/></svg></button>
+      </div>
+    </div>
+    <div class="studio__rail" id="rail" role="toolbar" aria-orientation="vertical" aria-label="Review tools">
+      <div class="rail-set">
+        <button type="button" class="rail-btn" data-tool="pointer" aria-pressed="true" aria-label="Select" title="Select (V)"><svg class="ico" aria-hidden="true"><use href="#i-pointer"/></svg><span>select</span></button>
+        <button type="button" class="rail-btn" data-tool="pen" aria-pressed="false" aria-label="Pen" title="Pen (P)"><svg class="ico" aria-hidden="true"><use href="#i-pen"/></svg><span>pen</span></button>
+        <button type="button" class="rail-btn" data-tool="line" aria-pressed="false" aria-label="Line" title="Line (L)"><svg class="ico" aria-hidden="true"><use href="#i-line"/></svg><span>line</span></button>
+        <button type="button" class="rail-btn" data-tool="arrow" aria-pressed="false" aria-label="Arrow" title="Arrow (A)"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg><span>arrow</span></button>
+        <button type="button" class="rail-btn" data-tool="circle" aria-pressed="false" aria-label="Circle" title="Circle (C)"><svg class="ico" aria-hidden="true"><use href="#i-circle"/></svg><span>circle</span></button>
+        <button type="button" class="rail-btn" data-tool="box" aria-pressed="false" aria-label="Box" title="Box (B)"><svg class="ico" aria-hidden="true"><use href="#i-box"/></svg><span>box</span></button>
+        <button type="button" class="rail-btn" data-tool="text" aria-pressed="false" aria-label="Text" title="Text (W)"><svg class="ico" aria-hidden="true"><use href="#i-text"/></svg><span>text</span></button>
+        <button type="button" class="rail-btn" data-tool="eraser" aria-pressed="false" aria-label="Eraser" title="Eraser (E)"><svg class="ico" aria-hidden="true"><use href="#i-eraser"/></svg><span>eraser</span></button>
+      </div>
+      <div class="rail-set">
+        <button type="button" class="rail-btn" id="tagMistake" aria-label="Tag a mistake" title="Tag a mistake (T)" disabled><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg><span>mistake</span></button>
+        <button type="button" class="rail-btn" id="markRound" aria-label="Mark a point" title="Mark a point (K)" disabled><svg class="ico" aria-hidden="true"><use href="#i-point"/></svg><span>point</span></button>
+      </div>
+      <div class="rail-set">
+        <button type="button" class="rail-btn" data-panel="rounds" aria-expanded="false" aria-controls="panel-rounds" aria-label="Rounds" title="Rounds"><svg class="ico" aria-hidden="true"><use href="#i-rounds"/></svg><span>rounds</span></button>
+        <button type="button" class="rail-btn" data-panel="tags" aria-expanded="false" aria-controls="panel-tags" aria-label="Tags" title="Tags"><svg class="ico" aria-hidden="true"><use href="#i-tags"/></svg><span>tags</span></button>
+        <button type="button" class="rail-btn" data-panel="summary" aria-expanded="false" aria-controls="panel-summary" aria-label="Summary" title="Summary"><svg class="ico" aria-hidden="true"><use href="#i-summary"/></svg><span>summary</span></button>
+      </div>
+    </div>
+    <div class="studio__panel" id="studioPanel" hidden>
+      <section class="panel" id="panel-rounds" aria-label="Rounds" hidden>
+        <div class="panel__head"><h3>Rounds</h3><button type="button" class="panel-btn" id="cancelRoundAnalysis" hidden>Stop</button><button type="button" class="panel-btn" id="scanAgain" hidden>Scan again</button></div>
+        <div class="scan-bar" id="scanBar" hidden><span></span></div>
+        <p id="roundAnalysisStatus" class="panel__status" role="status"></p>
+        <ul class="panel-list" id="detectedRoundList"></ul>
+        <details id="hudOptions"><summary>Adjust HUD boxes</summary>
+          <p class="panel__note">Drag a box on the video around each score and the round timer. Keep only its digits inside.</p>
+          <label for="hudRegion">Box</label><select id="hudRegion"><option value="timer">Timer</option><option value="left">Left score</option><option value="right">Right score</option></select>
+          <div class="hud-fields"><label>X %<input id="hudX" type="number" min="0" max="99" step="0.1" /></label><label>Y %<input id="hudY" type="number" min="0" max="99" step="0.1" /></label><label>Width %<input id="hudWidth" type="number" min="0.5" max="100" step="0.1" /></label><label>Height %<input id="hudHeight" type="number" min="0.5" max="100" step="0.1" /></label></div>
+          <button class="panel-btn" type="button" id="resetHud">Reset HUD boxes</button><p id="hudStatus" class="panel__status" role="status"></p>
+        </details>
+      </section>
+      <section class="panel" id="panel-tags" aria-label="My tags" hidden>
+        <div class="panel__head"><h3>My tags</h3></div>
+        <form class="tag-form" id="mistakeForm" hidden>
+          <label class="tag-form__time" for="mistakeTime">Mistake at<input id="mistakeTime" type="text" inputmode="decimal" required maxlength="16" /></label>
+          <div class="tag-types" id="mistakeTypes" role="radiogroup" aria-label="Type of mistake"></div>
+          <label class="sr-only" for="mistakeNote">Note (optional)</label><textarea id="mistakeNote" rows="2" maxlength="1000" placeholder="note (optional)"></textarea>
+          <div class="tag-form__actions"><button class="panel-btn panel-btn--solid" type="submit">Save mistake</button><button class="panel-btn" id="cancelMistake" type="button">Cancel</button></div>
+        </form>
+        <ul class="panel-list" id="tagList"></ul>
+      </section>
+      <section class="panel" id="panel-summary" aria-label="Summary" hidden>
+        <div class="panel__head"><h3>My tagged counts</h3></div>
+        <ul class="count-list" id="mistakeCounts"></ul>
+        <div class="panel-actions">
+          <button class="panel-btn" id="exportReviewText" type="button">Export notes</button>
+          <button class="panel-btn" id="shareReview" type="button">Copy notes</button>
+          <button class="panel-btn" id="saveFrame" type="button">Save this frame</button>
+          <button class="panel-btn" id="deleteReview" type="button">Delete review</button>
+        </div>
+        <div id="manualShare" hidden><label for="shareText">Copy my notes</label><textarea id="shareText" rows="8" readonly></textarea><button class="panel-btn" id="closeShare" type="button">Close</button></div>
+        <p class="panel__status" data-vod-storage role="status"></p>
+        <details class="keys"><summary>Shortcuts</summary><dl>
+          <dt>Space</dt><dd>play or pause</dd><dt>Left, Right</dt><dd>5 seconds</dd><dt>, .</dt><dd>one frame</dd><dt>[ ]</dt><dd>last or next round</dd><dt>T</dt><dd>tag a mistake</dd><dt>K</dt><dd>mark a point</dd><dt>V P L A C B W E</dt><dd>drawing tools</dd><dt>Ctrl+Z</dt><dd>undo a drawing</dd><dt>M</dt><dd>mute</dd><dt>F</dt><dd>fullscreen</dd>
+        </dl></details>
+      </section>
+    </div>
+    <div class="studio__stage" id="stage">
+      <div class="screen" id="screen">
+        <video id="localPlayer" playsinline preload="metadata" hidden></video>
+        <canvas id="inkCanvas" class="screen__ink"></canvas>
+        <canvas id="hudPreview" class="screen__hud" aria-label="HUD boxes on the video" hidden></canvas>
+        <div id="playerEmpty" class="screen__empty"><p id="emptyText">Loading your video.</p><button type="button" class="panel-btn panel-btn--solid" id="emptyChoose" hidden>Choose the video</button></div>
+      </div>
+    </div>
+    <div class="studio__bar" id="playBar">
+      <div class="track" id="track"><div class="track__marks" id="trackMarks" aria-hidden="true"></div><input id="seekBar" type="range" min="0" max="1" step="any" value="0" aria-label="Video position" disabled /></div>
+      <div class="controls">
+        <button type="button" class="ctl ctl--play" id="playToggle" aria-label="Play" title="Play or pause (Space)" disabled><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg></button>
+        <button type="button" class="ctl" id="prevRound" aria-label="Last round" title="Last round ([)" disabled><svg class="ico" aria-hidden="true"><use href="#i-prev"/></svg></button>
+        <button type="button" class="ctl ctl--text" id="back5" aria-label="Back 5 seconds" title="Back 5 seconds (Left)" disabled>-5</button>
+        <button type="button" class="ctl ctl--frame" id="frameBack" aria-label="Back one frame" title="Back one frame (,)" disabled><svg class="ico" aria-hidden="true"><use href="#i-stepback"/></svg></button>
+        <button type="button" class="ctl ctl--frame" id="frameNext" aria-label="Forward one frame" title="Forward one frame (.)" disabled><svg class="ico" aria-hidden="true"><use href="#i-stepfwd"/></svg></button>
+        <button type="button" class="ctl ctl--text" id="next5" aria-label="Forward 5 seconds" title="Forward 5 seconds (Right)" disabled>+5</button>
+        <button type="button" class="ctl" id="nextRound" aria-label="Next round" title="Next round (])" disabled><svg class="ico" aria-hidden="true"><use href="#i-next"/></svg></button>
+        <p class="controls__time"><span id="timeNow">00:00</span> / <span id="timeAll">00:00</span></p>
+        <p class="controls__round" id="roundNow"></p>
+        <label class="sr-only" for="speed">Speed</label><select id="speed" class="ctl-select" title="Speed"><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="1.5">1.5x</option><option value="2">2x</option></select>
+        <button type="button" class="ctl" id="muteToggle" aria-label="Mute" title="Mute (M)"><svg class="ico" aria-hidden="true"><use href="#i-sound"/></svg></button>
+        <input id="volume" class="volume" type="range" min="0" max="100" value="60" aria-label="Volume" />
+        <button type="button" class="ctl" id="fullToggle" aria-label="Fullscreen" title="Fullscreen (F)"><svg class="ico" aria-hidden="true"><use href="#i-full"/></svg></button>
+      </div>
+    </div>
+  </div>
   <script src="js/analytics.js" defer></script>
   <script src="js/shared.js" defer></script>
   <script src="js/navigation.js" defer></script>
   <script src="js/vod-core.js" defer></script>
   <script src="js/hud-analysis.js" defer></script>
   <script src="js/hud-settings.js" defer></script>
+  <script src="js/vod-draw.js" defer></script>
   <script src="js/vod.js" defer></script>
 </body>
 </html>

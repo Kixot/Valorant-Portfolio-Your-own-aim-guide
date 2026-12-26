@@ -26,6 +26,17 @@ test('file identities differ by name, size and modification time', () => {
   assert.notEqual(core.key(source), core.key({ ...source, size: 101 }));
   assert.notEqual(core.key(source), core.key({ ...source, lastModified: 2 }));
 });
+test('drawings are validated completely and older reviews load without them', () => {
+  assert.deepEqual(core.validateReview(review()).drawings, []);
+  const pen = { id: 'd1', time: 4.5, tool: 'pen', color: 0, size: 2, points: [0, 0, 5000, 5000, 10000, 10000] }, label = { id: 'd2', time: 4.5, tool: 'text', color: 1, size: 1, points: [10, 20], text: '<b>hold this</b>' };
+  const data = core.validateReview({ ...review(), drawings: [{ ...pen, extra: 'dropped' }, label] });
+  assert.deepEqual(data.drawings, [pen, label]);
+  for (const change of [{ tool: 'spray' }, { color: 9 }, { size: 0 }, { size: 4 }, { points: [0, 0] }, { points: [0, 0, 1] }, { points: [0, 0, 10001, 5] }, { points: [0, 0, .5, 5] }, { points: Array(1302).fill(1) }, { time: -1 }, { time: '4' }, { id: 'no spaces' }]) assert.throws(() => core.validateDrawings([{ ...pen, ...change }]), JSON.stringify(change).slice(0, 60));
+  for (const change of [{ text: ' ' }, { text: 'x'.repeat(121) }, { text: undefined }, { points: [1, 2, 3, 4] }]) assert.throws(() => core.validateDrawings([{ ...label, ...change }]));
+  assert.throws(() => core.validateDrawings([pen, pen]));
+  assert.match(core.reviewText(data), /My drawings\n00:04\n/);
+  assert.doesNotMatch(core.reviewText(review()), /My drawings/);
+});
 test('legacy interval metadata is ignored without losing custom points', () => {
   const original = review(); original.roundTiming = { first: 0, interval: 130, duration: 300 };
   const data = core.validateReview(original);

@@ -374,13 +374,14 @@
 
       /* ================= settings ================= */
       const settings = { dpi: 800, color: '#ffffff', style: 'cross', outline: false, len: 4, thick: 1, gap: 2, sens: 0.4 };
-      /* hit: 'soft' short ticks, 'skin' the picked skin's kill sounds, 'off' none.
+      /* hit: 'skin' the picked skin's kill sounds, 'soft' short ticks, 'off' none.
          volume 50 is the normal level; every Dojo sound goes through it. */
-      const sound = { hit: 'soft', volume: 50, muted: false };
+      const sound = { hit: 'skin', volume: 50, muted: false };
       try {
         const saved = JSON.parse(localStorage.getItem('kixot_sound') || 'null');
-        if (saved && saved.version === 1) {
-          if (['soft', 'skin', 'off'].includes(saved.hit)) sound.hit = saved.hit;
+        if (saved && (saved.version === 1 || saved.version === 2)) {
+          /* version 1 saved 'soft' as its default, so there it was not a choice */
+          if (['soft', 'skin', 'off'].includes(saved.hit) && !(saved.version === 1 && saved.hit === 'soft')) sound.hit = saved.hit;
           if (Number.isFinite(saved.volume) && saved.volume >= 0 && saved.volume <= 100) sound.volume = Math.round(saved.volume);
         }
       } catch { /* Keep defaults when settings storage is unavailable or damaged. */ }
@@ -1186,7 +1187,7 @@
         } catch (e) { /* shh */ }
       };
 
-      const saveSound = () => { try { localStorage.setItem('kixot_sound', JSON.stringify({ version: 1, hit: sound.hit, volume: sound.volume })); } catch { /* this visit only */ } };
+      const saveSound = () => { try { localStorage.setItem('kixot_sound', JSON.stringify({ version: 2, hit: sound.hit, volume: sound.volume })); } catch { /* this visit only */ } };
       const showVolume = () => {
         const label = sound.muted || sound.hit === 'off' ? 'off' : sound.volume;
         $('#rngVol').value = $('#rngVolPause').value = sound.volume;
@@ -1199,7 +1200,7 @@
         if (soundSet.sprite && !soundSet.sprite.buffer) soundSet.sprite.sample = true; /* plays once it has loaded */
         else hitSound(1);
       };
-      buildChips($('#optSound'), [['soft', 'soft'], ['skin', 'skin kill sounds'], ['off', 'off']], (v) => {
+      buildChips($('#optSound'), [['skin', 'skin kill sounds'], ['soft', 'soft'], ['off', 'off']], (v) => {
         sound.hit = v; sound.muted = false;
         saveSound(); applyVolume(); showVolume(); pickSounds(window.KixotSkin); sampleSound();
       });
@@ -1207,7 +1208,7 @@
       ['#rngVol', '#rngVolPause'].forEach((id) => {
         $(id).addEventListener('input', () => {
           sound.volume = parseInt($(id).value, 10); sound.muted = false;
-          if (sound.hit === 'off') sound.hit = 'soft'; /* moving the slider means they want to hear it */
+          if (sound.hit === 'off') { sound.hit = 'skin'; pickSounds(window.KixotSkin); } /* moving the slider means they want to hear it */
           applyVolume(); showVolume();
         });
         $(id).addEventListener('change', () => { saveSound(); sampleSound(); });

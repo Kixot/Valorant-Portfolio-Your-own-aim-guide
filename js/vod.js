@@ -1,21 +1,40 @@
 (() => {
   'use strict';
-  const core = window.KixotVodCore;
+  const core = window.KixotVodCore, ink = window.KixotVodDraw;
   const $ = id => document.getElementById(id);
-  const prefix = 'kixot_vod_v1:';
+  const prefix = 'kixot_vod_v1:', activeKey = 'kixot_vod_active_v1', prefsKey = 'kixot_vod_prefs_v1';
   const confirmAction = text => window.KixotCursor ? window.KixotCursor.withNativeCursor(() => window.confirm(text)) : window.confirm(text);
   const reviews = new Map(), files = new Map(), damaged = new Set();
+  const studio = $('studio'), local = $('localPlayer'), seekBar = $('seekBar');
   let current = null, token = 0, objectUrl = null, loaded = false, localDuration = 0;
-  let analysisTask = null;
+  let analysisTask = null, tool = 'pointer', panel = null, playAfterTag = false, frameLength = 1 / 30, statusTimer = 0;
+  let past = [], future = [], editing = false;
   const analysisTried = new Set();
-  const local = $('localPlayer');
-  const message = text => { $('vodStatus').textContent = text; };
-  const warning = text => { $('vodStorageStatus').textContent = text; };
+  const each = (selector, action) => document.querySelectorAll(selector).forEach(action);
+  const message = text => {
+    each('[data-vod-status]', node => { node.textContent = text; node.classList.remove('is-old'); });
+    clearTimeout(statusTimer); statusTimer = setTimeout(() => $('vodStatus').classList.add('is-old'), 5000);
+  };
+  const warning = text => { each('[data-vod-storage]', node => { node.textContent = text; }); if (current) message(text); };
   const element = (tag, text, className) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node; };
-  const button = (text, action) => { const node = element('button', text, 'rbtn vod-mini'); node.type = 'button'; node.addEventListener('click', action); return node; };
+  const icon = name => { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), use = document.createElementNS('http://www.w3.org/2000/svg', 'use'); svg.setAttribute('class', 'ico'); svg.setAttribute('aria-hidden', 'true'); use.setAttribute('href', '#i-' + name); svg.appendChild(use); return svg; };
+  const button = (text, action, className = 'panel-btn') => { const node = element('button', text, className); node.type = 'button'; node.addEventListener('click', action); return node; };
+  const iconButton = (name, label, action) => { const node = button(undefined, action, ''); node.title = label; node.setAttribute('aria-label', label); node.appendChild(icon(name)); return node; };
   const uid = () => crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
   const name = review => review.source.type === 'youtube' ? 'YouTube ' + review.source.videoId : review.source.name;
   const analytics = (event, params = {}) => window.KixotAnalytics?.track(event, { video_source: current?.source.type, ...params });
+  const typing = node => !!node?.closest?.('input:not([type="range"]):not([type="radio"]), textarea, select, [contenteditable="true"]');
+
+  const prefs = { color: 0, size: 2, volume: 60, muted: false };
+  try {
+    const saved = JSON.parse(localStorage.getItem(prefsKey) || 'null');
+    if (Number.isInteger(saved?.color) && core.COLORS[saved.color]) prefs.color = saved.color;
+    if ([1, 2, 3].includes(saved?.size)) prefs.size = saved.size;
+    if (Number.isFinite(saved?.volume)) prefs.volume = Math.min(100, Math.max(0, Math.round(saved.volume)));
+    prefs.muted = saved?.muted === true;
+  } catch { /* Keep the defaults when storage is unavailable or damaged. */ }
+  const savePrefs = () => { try { localStorage.setItem(prefsKey, JSON.stringify(prefs)); } catch { /* this visit only */ } };
+
   try {
     for (let index = 0; index < localStorage.length; index++) {
       const storageKey = localStorage.key(index);
@@ -35,68 +54,171 @@
       return true;
     } catch { warning('This review is kept in this visit. Export before leaving; browser storage could not save it.'); return false; }
   };
-  const save = () => { current.updated = new Date().toISOString(); persist(current); render(); };
-  const newReview = source => ({ version: 1, key: core.key(source), source, updated: new Date().toISOString(), nextRound: 1, rounds: [], mistakes: [], detectedRounds: [] });
+  const save = () => { current.updated = new Date().toISOString(); const kept = persist(current); render(); return kept; };
+  const newReview = source => ({ version: 1, key: core.key(source), source, updated: new Date().toISOString(), nextRound: 1, rounds: [], mistakes: [], detectedRounds: [], drawings: [] });
+
+  /* ---------- player ---------- */
   const adapter = {
-    duration() { try { return current?.source.type === 'file' ? (Number.isFinite(local.duration) ? local.duration : localDuration) : 0; } catch { return 0; } },
-    currentTime() {
-      if (!loaded || !current) return null;
-      try { return core.time(local.currentTime); } catch { return null; }
-    },
+    duration() { return current?.source.type === 'file' ? (Number.isFinite(local.duration) ? local.duration : localDuration) : 0; },
+    currentTime() { return loaded && current ? core.time(local.currentTime) : null; },
     seek(value) {
-      if (!loaded || core.time(value) === null) { message('Load the matching video before seeking.'); return false; }
-      try {
-        const duration = adapter.duration();
-        if (Number.isFinite(duration) && duration > 0 && value > duration) { message('That timestamp is outside this video.'); return false; }
-        local.currentTime = value;
-        message('Seek: ' + core.stamp(value)); return true;
-      } catch { message('Could not seek. Try loading the video again.'); return false; }
+      if (!loaded || core.time(value) === null) { message('Choose the matching video first.'); return false; }
+      const duration = adapter.duration();
+      if (duration > 0 && value > duration) { message('That timestamp is outside this video.'); return false; }
+      layer.jumped(); local.currentTime = value; sync(); return true;
     },
     pause() { try { local.pause(); } catch {} }
   };
-  document.addEventListener('keydown', event => {
-    if (event.code !== 'Space' || !loaded || event.target.closest('button, a, input, textarea, select, summary, [contenteditable="true"]')) return;
-    event.preventDefault();
-    if (event.repeat) return;
-    try {
-      if (current.source.type !== 'file') return;
+  const layer = ink.create({
+    canvas: $('inkCanvas'), holder: $('screen'), uid,
+    items: () => current?.drawings || [], time: () => adapter.currentTime(), playing: () => loaded && !local.paused,
+    begin() { if (!loaded) return false; if (current.drawings.length >= 2000) { message('Drawing limit reached. Clear some first.'); return false; } adapter.pause(); return true; },
+    change: (next, time) => changeDrawings(next, time)
+  });
+  const changeDrawings = (next, time) => {
+    past.push({ drawings: current.drawings, time }); if (past.length > 100) past.shift(); future = [];
+    current.drawings = next; if (save()) message('Drawing saved at ' + core.stamp(time ?? local.currentTime) + '.'); layer.refresh(true);
+  };
+  const travel = (from, to) => {
+    const step = from.pop(); if (!step || !current) return;
+    to.push({ drawings: current.drawings, time: step.time }); current.drawings = step.drawings;
+    // Show the frame that changed, so an undo is never invisible.
+    if (loaded && step.time !== undefined && Math.abs(local.currentTime - step.time) > .02) { adapter.pause(); adapter.seek(step.time); }
+    save(); layer.refresh(true);
+  };
+  const togglePlay = () => {
+    if (!loaded) return;
     if (local.paused) local.play()?.catch(() => message('Click the video to play.')); else local.pause();
-  } catch { message('Click the video to play or pause.'); }
-});
-const syncControls = () => {
-  $('markRound').disabled = !loaded; $('tagMistake').disabled = !loaded;
-  ['exportReviewText', 'shareReview', 'deleteReview'].forEach(id => { $(id).disabled = !current; });
-  $('localAnalyzerOptions').hidden = current?.source.type !== 'file';
-  $('cancelRoundAnalysis').hidden = !analysisTask;
-  $('activeVideo').textContent = current ? name(current) : 'Choose a video';
-};
-const success = expected => {
-  if (expected !== token || loaded || !current) return;
-  loaded = true; $('playerEmpty').hidden = true;
-  persist(current); render(); message('Video ready.'); analytics('video_loaded');
-  startAnalysis(true);
-};
-const cleanPlayer = () => {
-  stopAnalysis();
-  loaded = false; adapter.pause();
-  localDuration = 0; local.onloadedmetadata = null; local.onloadeddata = null; local.onseeked = null; local.onerror = null;
-  local.removeAttribute('src'); local.load(); local.hidden = true;
-  if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
-  $('playerEmpty').hidden = false;
-};
-const select = async (source, file) => {
-  if (!reviews.has(core.key(source)) && reviews.size >= 200) { message('Saved review limit reached. Export and delete a review first.'); return; }
-  const expected = ++token; cleanPlayer();
-  current = reviews.get(core.key(source)) || newReview(source);
-  $('mistakeForm').hidden = true; $('manualShare').hidden = true;
-  $('roundAnalysisStatus').textContent = '';
-  try { sessionStorage.setItem('kixot_vod_active_v1', current.key); } catch {}
-  persist(current); render();
-  if (source.type === 'file') {
+  };
+  const skip = amount => { if (loaded) adapter.seek(Math.min(adapter.duration(), Math.max(0, local.currentTime + amount))); };
+  const stepFrame = direction => { if (!loaded) return; adapter.pause(); skip(direction * frameLength); };
+  const sortedRounds = () => [...(current?.detectedRounds || [])].sort((a, b) => a.start - b.start);
+  const jumpRound = direction => {
+    const time = adapter.currentTime(), list = sortedRounds(); if (time === null || !list.length) return;
+    const target = direction > 0 ? list.find(item => item.start > time + .25) : list.filter(item => item.start < time - 1.5).at(-1);
+    if (target) adapter.seek(target.start);
+  };
+  const fit = () => {
+    const stage = $('stage'), style = getComputedStyle(stage), width = stage.clientWidth - parseFloat(style.paddingLeft) * 2, height = stage.clientHeight - parseFloat(style.paddingTop) * 2;
+    const ratio = local.videoWidth && local.videoHeight ? local.videoWidth / local.videoHeight : 16 / 9, fitted = Math.max(1, Math.min(width, height * ratio));
+    $('screen').style.width = Math.floor(fitted) + 'px'; $('screen').style.height = Math.floor(fitted / ratio) + 'px';
+    layer.refresh(true); renderMarks();
+  };
+  let shownRound = null, tickFrame = 0;
+  const sync = () => {
+    const time = loaded ? local.currentTime : 0, duration = adapter.duration() || 0;
+    seekBar.max = duration || 1; seekBar.value = time; seekBar.style.setProperty('--fill', (duration ? time / duration * 100 : 0) + '%');
+    seekBar.setAttribute('aria-valuetext', core.stamp(time) + ' of ' + core.stamp(duration));
+    const now = core.stamp(time); if ($('timeNow').textContent !== now) $('timeNow').textContent = now;
+    layer.refresh();
+    const round = loaded ? sortedRounds().filter(item => item.start <= time + .05).at(-1) : null, id = round && time <= round.end + 40 ? round.id : null;
+    if (id !== shownRound) {
+      shownRound = id; $('roundNow').textContent = id ? 'Round ' + round.round : '';
+      each('#studio [data-round]', node => node.classList.toggle('is-now', node.dataset.round === id));
+      if (id && !local.paused) document.querySelector('#detectedRoundList .is-now')?.scrollIntoView({ block: 'nearest' });
+    }
+  };
+  const tick = () => { cancelAnimationFrame(tickFrame); sync(); if (!local.paused) tickFrame = requestAnimationFrame(tick); };
+  // The smallest gap between two shown frames is the length of one frame.
+  const measure = () => {
+    if (!local.requestVideoFrameCallback) return;
+    let last = null; const expected = token;
+    const next = (_, info) => {
+      if (expected !== token) return;
+      const gap = last === null ? 0 : info.mediaTime - last; last = info.mediaTime;
+      if (gap > .003 && gap < frameLength) frameLength = gap;
+      if (!local.paused) local.requestVideoFrameCallback(next);
+    };
+    local.requestVideoFrameCallback(next);
+  };
+  const setIcon = (id, iconName, label) => { $(id).replaceChildren(icon(iconName)); $(id).setAttribute('aria-label', label); };
+  const syncPlay = () => { setIcon('playToggle', local.paused ? 'play' : 'pause', local.paused ? 'Play' : 'Pause'); tick(); };
+  local.addEventListener('play', () => { layer.jumped(); syncPlay(); measure(); });
+  local.addEventListener('pause', syncPlay);
+  ['timeupdate', 'seeked', 'loadeddata'].forEach(event => local.addEventListener(event, () => { if (local.paused) sync(); }));
+  local.addEventListener('loadedmetadata', fit);
+  local.addEventListener('click', togglePlay);
+  const applySound = () => {
+    local.volume = prefs.volume / 100; local.muted = prefs.muted; const silent = prefs.muted || prefs.volume === 0;
+    setIcon('muteToggle', silent ? 'mute' : 'sound', silent ? 'Unmute' : 'Mute'); $('volume').value = silent ? 0 : prefs.volume; $('volume').style.setProperty('--fill', $('volume').value + '%');
+  };
+  const toggleMute = () => { const silent = prefs.muted || prefs.volume === 0; prefs.muted = !silent; if (silent && !prefs.volume) prefs.volume = 60; applySound(); savePrefs(); };
+  const toggleFull = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => message('This browser blocked fullscreen.')); };
+
+  /* ---------- toolbar and panel ---------- */
+  const setTool = next => {
+    tool = next; layer.setTool(next);
+    each('[data-tool]', node => node.setAttribute('aria-pressed', String(node.dataset.tool === next)));
+    $('inkBar').hidden = next === 'pointer'; studio.classList.toggle('is-inking', next !== 'pointer');
+  };
+  const setPanel = next => {
+    panel = next;
+    each('[data-panel]', node => node.setAttribute('aria-expanded', String(node.dataset.panel === next)));
+    each('#studioPanel > .panel', node => { node.hidden = node.id !== 'panel-' + next; });
+    $('studioPanel').hidden = !next; $('studioPanel').scrollTop = 0; studio.classList.toggle('has-panel', !!next); fit();
+  };
+  const syncInk = () => {
+    layer.setStyle(prefs); $('inkColors').style.setProperty('--ink', core.COLORS[prefs.color]);
+    [...$('inkColors').children].forEach((node, index) => node.setAttribute('aria-pressed', String(index === prefs.color)));
+    [...$('inkSizes').children].forEach((node, index) => node.setAttribute('aria-pressed', String(index + 1 === prefs.size)));
+  };
+  ['White', 'Red', 'Yellow', 'Green', 'Blue'].forEach((label, index) => {
+    const node = button(undefined, () => { prefs.color = index; syncInk(); savePrefs(); }, 'ink-btn'), dot = element('i');
+    dot.style.setProperty('--ink', core.COLORS[index]); node.title = label; node.setAttribute('aria-label', label); node.appendChild(dot); $('inkColors').appendChild(node);
+  });
+  ['Thin', 'Medium', 'Thick'].forEach((label, index) => {
+    const node = button(undefined, () => { prefs.size = index + 1; syncInk(); savePrefs(); }, 'ink-btn'), dot = element('i');
+    dot.style.width = dot.style.height = 4 + index * 4 + 'px'; node.title = label; node.setAttribute('aria-label', label); node.appendChild(dot); $('inkSizes').appendChild(node);
+  });
+
+  const outside = [...document.querySelectorAll('body > header, body > main, body > footer')];
+  const openStudio = () => {
+    if (!studio.hidden) return;
+    studio.hidden = false; document.documentElement.classList.add('vod-open'); outside.forEach(node => { node.inert = true; });
+    setTool('pointer'); setPanel(innerHeight < 480 && innerWidth > 700 ? null : 'rounds'); studio.focus({ preventScroll: true });
+  };
+  const closeStudio = () => {
+    token++; cleanPlayer(); current = null;
+    try { sessionStorage.removeItem(activeKey); } catch {}
+    if (document.fullscreenElement) document.exitFullscreen();
+    studio.hidden = true; document.documentElement.classList.remove('vod-open'); outside.forEach(node => { node.inert = false; });
+    render(); message(''); $('localFile').focus({ preventScroll: true });
+  };
+  const syncControls = () => {
+    ['markRound', 'tagMistake', 'playToggle', 'back5', 'next5', 'frameBack', 'frameNext', 'seekBar', 'saveFrame', 'inkSave'].forEach(id => { $(id).disabled = !loaded; });
+    each('[data-tool]:not([data-tool="pointer"])', node => { node.disabled = !loaded; });
+    const rounds = !!current?.detectedRounds.length; $('prevRound').disabled = $('nextRound').disabled = !loaded || !rounds;
+    $('inkUndo').disabled = !past.length; $('inkRedo').disabled = !future.length;
+    $('cancelRoundAnalysis').hidden = !analysisTask; $('scanAgain').hidden = !loaded || !!analysisTask; $('scanBar').hidden = !analysisTask;
+    $('hudOptions').hidden = !loaded; $('activeVideo').textContent = current ? name(current) : ''; $('activeVideo').title = $('activeVideo').textContent;
+    $('timeAll').textContent = core.stamp(adapter.duration() || 0);
+  };
+  const empty = (text, choose) => { $('playerEmpty').hidden = false; $('emptyText').textContent = text; $('emptyChoose').hidden = !choose; };
+  const success = expected => {
+    if (expected !== token || loaded || !current) return;
+    loaded = true; $('playerEmpty').hidden = true; local.hidden = false; local.playbackRate = Number($('speed').value);
+    persist(current); render(); fit(); sync(); message('Video ready.'); analytics('video_loaded');
+    startAnalysis(true);
+  };
+  const cleanPlayer = () => {
+    stopAnalysis(true);
+    loaded = false; adapter.pause(); layer.reset(); past = []; future = []; frameLength = 1 / 30; shownRound = null; playAfterTag = false; editing = false;
+    localDuration = 0; local.onloadedmetadata = null; local.onloadeddata = null; local.onseeked = null; local.onerror = null;
+    local.removeAttribute('src'); local.load(); local.hidden = true; $('roundNow').textContent = '';
+    if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
+    $('mistakeForm').hidden = true; $('manualShare').hidden = true; $('hudOptions').open = false; $('hudPreview').hidden = true; $('roundAnalysisStatus').textContent = ''; $('scanBar').firstElementChild.style.width = '0';
+  };
+  const select = async (source, file) => {
+    if (!reviews.has(core.key(source)) && reviews.size >= 200) { message('Saved review limit reached. Export and delete a review first.'); return; }
+    const expected = ++token, wanted = !studio.hidden && !loaded && current && file && current.key !== core.key(source); cleanPlayer();
+    current = reviews.get(core.key(source)) || newReview(source);
+    try { sessionStorage.setItem(activeKey, current.key); } catch {}
+    persist(current); openStudio(); setTool('pointer'); render(); sync();
+    if (source.type !== 'file') { empty('This review came from a YouTube link. Its notes are kept, but only your own recordings can be played now.'); setPanel('tags'); return; }
     window.KixotHudSettings.select(current.key);
     const selected = file || files.get(current.key);
-    if (!selected) { message('Choose the matching local file to play. Saved tags are restored.'); return; }
-    files.set(current.key, selected); local.hidden = false;
+    if (!selected) { empty('Choose ' + source.name + ' again to watch it. Your tags are all here.', true); setPanel('tags'); return; }
+    files.set(current.key, selected); empty('Loading your video.');
     const ready = () => {
       if (expected !== token) return;
       if (Number.isFinite(local.duration)) { localDuration = local.duration; success(expected); return; }
@@ -113,209 +235,291 @@ const select = async (source, file) => {
     };
     local.onloadeddata = ready;
     local.onloadedmetadata = ready;
-    local.onerror = () => { if (expected === token) { loaded = false; syncControls(); message('This file could not play. Try an MP4 or WebM supported by your browser.'); } };
+    local.onerror = () => { if (expected === token) { loaded = false; stopAnalysis(); syncControls(); local.hidden = true; empty('This file could not play. Try an MP4 or WebM supported by your browser.', true); } };
     try { objectUrl = URL.createObjectURL(selected); local.src = objectUrl; }
-    catch { local.hidden = true; message('This browser could not open the local file. Choose it again or try another browser.'); return; }
-    message('Loading local video.'); return;
-  }
-  message('This saved review came from a YouTube link. Its notes are kept, but only your own recordings can be played and scanned now.');
-};
-const editRow = (item, kind, row) => {
-  const form = element('form', undefined, 'vod-edit');
-  const timestampLabel = element('label', 'Time'); const timestamp = element('input'); timestamp.value = String(Number(item.time.toFixed(3))); timestamp.required = true; timestamp.inputMode = 'decimal'; timestampLabel.appendChild(timestamp);
-  form.appendChild(timestampLabel);
-  let label, type, note;
-  if (kind === 'round') {
-    const field = element('label', 'Point'); label = element('input'); label.value = item.label; label.required = true; label.maxLength = 60; field.appendChild(label); form.appendChild(field);
-  } else {
-    const field = element('label', 'Type'); type = element('select'); core.TYPES.forEach(value => type.appendChild(new Option(value, value))); type.value = item.type; field.appendChild(type);
-    const noteLabel = element('label', 'Note'); note = element('textarea'); note.value = item.note; note.maxLength = 1000; noteLabel.appendChild(note); form.append(field, noteLabel);
-  }
-  const saveButton = element('button', 'Save', 'rbtn vod-mini'); saveButton.type = 'submit';
-  form.append(saveButton, button('Cancel', render));
-  form.addEventListener('submit', event => {
-    event.preventDefault(); const value = core.time(timestamp.value);
-    if (value === null) { message('Use seconds or mm:ss, up to 24 hours.'); return; }
-    const duration = adapter.duration();
-    if (loaded && Number.isFinite(duration) && duration > 0 && value > duration) { message('That timestamp is outside this video.'); return; }
-    item.time = value;
-    if (kind === 'round') { if (!label.value.trim()) return; item.label = label.value.trim(); } else { item.type = type.value; item.note = note.value; }
-    save(); message('Updated.');
-  });
-  row.replaceChildren(form); timestamp.focus();
-};
-const renderEntries = (host, items, kind) => {
-  host.replaceChildren();
-  if (!items.length) { host.appendChild(element('p', kind === 'round' ? 'No custom points yet.' : 'No mistakes tagged yet.', 'vod-empty')); return; }
-  [...items].sort((a, b) => a.time - b.time).forEach(item => {
-    const row = element('li', undefined, 'vod-entry');
-    const heading = element('div', undefined, 'vod-entry-head');
-    const seekLabel = core.stamp(item.time) + ' ' + (kind === 'round' ? item.label : item.type);
-    const jumpToPoint = () => {
-      if (adapter.seek(item.time)) document.querySelector('.vod-player-card').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-    };
-    const seek = button(seekLabel, jumpToPoint); seek.classList.add('vod-seek'); seek.title = 'Jump to ' + core.stamp(item.time); seek.setAttribute('aria-label', 'Jump to ' + seekLabel);
-    const actions = element('div', undefined, 'vod-row-actions');
-    actions.append(button('Jump', jumpToPoint), button('Edit', () => editRow(item, kind, row)), button('Delete', () => { const index = items.indexOf(item); if (index >= 0) items.splice(index, 1); save(); message('Deleted.'); }));
-    heading.append(seek, actions); row.appendChild(heading);
-    if (kind === 'mistake' && item.note) row.appendChild(element('p', item.note, 'vod-note'));
-    host.appendChild(row);
-  });
-};
-const render = () => {
-  syncControls();
-  $('reviewWorkspace').hidden = !current;
-  $('savedReviews').replaceChildren();
-  [...reviews.values()].sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated)).forEach(review => {
-    const row = element('li', undefined, 'vod-saved-row');
-    row.append(button(name(review), () => select(review.source)), element('span', new Date(review.updated).toLocaleDateString(), 'vod-saved-date'), button('Delete', () => deleteSaved(review)));
-    $('savedReviews').appendChild(row);
-  });
-  $('savedEmpty').hidden = reviews.size > 0; $('exportAllReviews').disabled = !reviews.size;
-  if (!current) return;
-  renderDetectedRounds();
-  renderEntries($('roundList'), current.rounds, 'round'); renderEntries($('mistakeList'), current.mistakes, 'mistake');
-  $('mistakeChart').replaceChildren(); $('mistakeCounts').replaceChildren();
-  const counts = core.TYPES.map(type => current.mistakes.filter(item => item.type === type).length);
-  const max = Math.max(1, ...counts);
-  core.TYPES.forEach((type, index) => {
-    const bar = element('div', undefined, 'vod-chart-row'); const rail = element('div', undefined, 'vod-chart-rail'); const fill = element('span'); fill.style.width = counts[index] / max * 100 + '%'; rail.appendChild(fill);
-    bar.append(element('span', type), rail); $('mistakeChart').appendChild(bar);
-    const row = element('tr'); row.append(element('th', type), element('td', String(counts[index]))); row.firstChild.scope = 'row'; $('mistakeCounts').appendChild(row);
-  });
-};
-const renderDetectedRounds = () => {
-  const host = $('detectedRoundList'); host.replaceChildren();
-  if (!current.detectedRounds.length) { host.appendChild(element('p', 'No detected rounds yet.', 'vod-empty')); return; }
-  [...current.detectedRounds].sort((a, b) => a.start - b.start).forEach(item => {
-    const row = element('li', undefined, 'vod-entry');
-    row.appendChild(element('p', 'Map ' + item.map + ' / Round ' + item.round + ' / ' + (item.confirmed ? 'Confirmed' : item.confidence + ' confidence'), 'vod-round-label'));
-    const actions = element('div', undefined, 'vod-actions');
-    actions.append(button('Start ' + core.stamp(item.start), () => adapter.seek(item.start)), button('End ' + core.stamp(item.end), () => adapter.seek(item.end)), button('Edit', () => {
-      const form = element('form', undefined, 'vod-edit');
-      const startLabel = element('label', 'Start (seconds or mm:ss)'), endLabel = element('label', 'End (seconds or mm:ss)');
-      const start = element('input'), end = element('input'); start.value = item.start; end.value = item.end; start.required = end.required = true;
-      startLabel.appendChild(start); endLabel.appendChild(end);
-      const submit = element('button', 'Save', 'rbtn vod-mini'); submit.type = 'submit';
-      form.append(startLabel, endLabel, submit, button('Cancel', render));
-      form.addEventListener('submit', event => {
-        event.preventDefault(); const first = core.time(start.value), last = core.time(end.value), duration = adapter.duration();
-        if (first === null || last === null || first >= last || (Number.isFinite(duration) && duration > 0 && last > duration)) { $('roundAnalysisStatus').textContent = 'Enter a start before the end, within this video.'; return; }
-        item.start = first; item.end = last; item.confirmed = true; save();
-      }); row.replaceChildren(form); start.focus();
-    }), button('Delete', () => { current.detectedRounds.splice(current.detectedRounds.indexOf(item), 1); save(); }));
-    if (!item.confirmed) actions.appendChild(button('Confirm', () => { item.confirmed = true; save(); }));
-    row.append(actions, element('p', item.evidence, 'vod-note')); host.appendChild(row);
-  });
-};
-const stopAnalysis = () => {
-  analysisTask?.abort(); analysisTask = null;
-};
-const startAnalysis = async automatic => {
-  if (!loaded || !current || analysisTask) return;
-  const key = current.key, expected = token;
-  if (automatic && (current.detectedRounds.length || analysisTried.has(key))) return;
-  if (!automatic && current.detectedRounds.length && !confirmAction('Replace the detected round timestamps? Your custom points stay saved.')) return;
-  analysisTried.add(key);
-  const task = new AbortController(); analysisTask = task; syncControls();
-  const started = performance.now();
-  let phase = 'Checking round analysis.', finishAt = null, estimating = false;
-  const updateElapsed = () => {
-    if (analysisTask !== task || task.signal.aborted || expected !== token || current?.key !== key) return;
-    // The ETA counts down every second between progress reports.
-    const left = finishAt !== null ? Math.ceil((finishAt - performance.now()) / 1000) : null;
-    const eta = left !== null ? (left > 0 ? ' ETA ' + core.stamp(left) + '.' : ' Finishing up.') : estimating ? ' Working out the ETA.' : '';
-    $('roundAnalysisStatus').textContent = phase + eta + ' ' + core.stamp(Math.floor((performance.now() - started) / 1000)) + ' elapsed.';
+    catch { empty('This browser could not open the file. Choose it again or try another browser.', true); return; }
+    message(wanted ? 'That is a different file, so it opened as its own review.' : 'Loading your video.');
   };
-  const setPhase = text => { phase = text; updateElapsed(); };
-  const elapsedTimer = setInterval(updateElapsed, 1000);
-  task.signal.addEventListener('abort', () => clearInterval(elapsedTimer), { once: true });
-  try {
-    updateElapsed();
-    if (current.source.type !== 'file') return;
-      adapter.pause();
+  const chooseFile = file => {
+    if (!file) return;
+    if (!file.type.startsWith('video/') && !/\.(mp4|webm|ogv|mov|m4v)$/i.test(file.name)) { message('Choose a video file.'); return; }
+    select({ type: 'file', name: file.name, size: file.size, lastModified: file.lastModified }, file);
+  };
+
+  /* ---------- lists ---------- */
+  const withinVideo = value => { const duration = adapter.duration(); return !(loaded && duration > 0 && value > duration); };
+  const field = (label, control) => { const node = element('label', label); node.appendChild(control); return node; };
+  const input = value => { const node = element('input'); node.type = 'text'; node.value = value; node.required = true; return node; };
+  const editForm = (host, fields, apply) => {
+    const form = element('form', undefined, 'row-edit'), actions = element('div'), submit = element('button', 'Save', 'panel-btn panel-btn--solid'); submit.type = 'submit'; editing = true;
+    const close = () => { editing = false; render(); };
+    actions.append(submit, button('Cancel', close)); form.append(...fields, actions);
+    form.addEventListener('submit', event => { event.preventDefault(); if (apply() === false) return; editing = false; save(); message('Updated.'); });
+    form.addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } });
+    host.replaceChildren(form); form.querySelector('input').focus();
+  };
+  const readTime = control => {
+    const value = core.time(control.value);
+    if (value === null) { message('Use seconds or mm:ss, up to 24 hours.'); return null; }
+    if (!withinVideo(value)) { message('That timestamp is outside this video.'); return null; }
+    return value;
+  };
+  const clock = value => { const whole = core.stamp(value), part = Math.round((value - Math.floor(value)) * 1000); return part && part < 1000 ? whole + '.' + String(part).padStart(3, '0') : whole; };
+  const tagsBetween = (start, end) => [...current.mistakes, ...current.rounds].filter(item => item.time >= start && item.time < end).length;
+  const renderDetectedRounds = () => {
+    const host = $('detectedRoundList'), list = sortedRounds(); host.replaceChildren(); shownRound = null;
+    if (!list.length) { if (!analysisTask) host.appendChild(element('li', 'No rounds found yet.', 'panel-empty')); return; }
+    const maps = new Set(list.map(item => item.map)).size > 1; let map = null;
+    list.forEach((item, index) => {
+      if (maps && item.map !== map) { map = item.map; host.appendChild(element('li', 'Map ' + map, 'map-name')); }
+      const row = element('li'), line = element('div', undefined, 'row'), tools = element('div', undefined, 'row__tools'); row.dataset.round = item.id;
+      const go = button(undefined, () => adapter.seek(item.start), 'row__go'), count = tagsBetween(item.start, list[index + 1]?.start ?? Infinity);
+      go.append(element('b', String(item.round)), element('time', core.stamp(item.start)), element('small', count ? count + (count === 1 ? ' tag' : ' tags') : ''));
+      go.title = 'Round ' + item.round + ', ' + core.stamp(item.start) + ' to ' + core.stamp(item.end) + '. ' + item.evidence; go.setAttribute('aria-label', 'Jump to round ' + item.round + ' at ' + core.stamp(item.start));
+      tools.append(iconButton('pen', 'Edit round ' + item.round, () => {
+        const start = input(clock(item.start)), end = input(clock(item.end));
+        editForm(row, [field('Round ' + item.round + ' starts', start), field('Ends', end)], () => {
+          const first = readTime(start), last = first === null ? null : readTime(end); if (last === null) return false;
+          if (first >= last) { message('Enter a start before the end.'); return false; }
+          item.start = first; item.end = last; item.confirmed = true;
+        });
+      }), iconButton('trash', 'Delete round ' + item.round, () => { current.detectedRounds.splice(current.detectedRounds.indexOf(item), 1); save(); message('Round deleted.'); }));
+      line.append(go, tools); row.appendChild(line); host.appendChild(row);
+    });
+  };
+  // Mistakes, points and drawings share one list, in the order they happen.
+  const entries = () => [
+    ...current.mistakes.map(item => ({ kind: 'mistake', icon: 'flag', time: item.time, title: item.type, note: item.note, item })),
+    ...current.rounds.map(item => ({ kind: 'point', icon: 'point', time: item.time, title: item.label, item })),
+    ...ink.groups(current.drawings).map(group => ({ kind: 'drawing', icon: 'pen', time: group.time, title: 'Drawing', items: group.items }))
+  ].sort((a, b) => a.time - b.time);
+  const jumpTo = time => { adapter.pause(); return adapter.seek(time); };
+  const remove = entry => {
+    if (entry.kind === 'drawing') { changeDrawings(current.drawings.filter(item => !entry.items.includes(item)), entry.time); message('Drawing deleted. Undo brings it back.'); return; }
+    const list = entry.kind === 'mistake' ? current.mistakes : current.rounds; list.splice(list.indexOf(entry.item), 1); save(); message('Deleted.');
+  };
+  const editTag = (entry, row) => {
+    const time = input(clock(entry.time)), { item } = entry;
+    if (entry.kind === 'point') {
+      const label = input(item.label); label.maxLength = 60;
+      editForm(row, [field('Time', time), field('Point', label)], () => { const value = readTime(time); if (value === null || !label.value.trim()) return false; item.time = value; item.label = label.value.trim(); });
+      return;
+    }
+    const type = element('select'), note = element('textarea'); core.TYPES.forEach(value => type.appendChild(new Option(value, value))); type.value = item.type; note.value = item.note; note.maxLength = 1000; note.rows = 2;
+    editForm(row, [field('Time', time), field('Type', type), field('Note', note)], () => { const value = readTime(time); if (value === null) return false; item.time = value; item.type = type.value; item.note = note.value; });
+  };
+  const renderTags = () => {
+    const host = $('tagList'), list = entries(); host.replaceChildren();
+    if (!list.length) { host.appendChild(element('li', 'Nothing tagged yet.', 'panel-empty')); return; }
+    list.forEach(entry => {
+      const row = element('li'), line = element('div', undefined, 'row'), tools = element('div', undefined, 'row__tools'), what = entry.title + ' at ' + core.stamp(entry.time); row.dataset.kind = entry.kind;
+      const go = button(undefined, () => jumpTo(entry.time), 'row__go'); go.append(icon(entry.icon), element('time', core.stamp(entry.time)), element('b', entry.title)); go.setAttribute('aria-label', 'Jump to ' + what);
+      if (entry.kind !== 'drawing') tools.append(iconButton('pen', 'Edit ' + what, () => editTag(entry, row)));
+      tools.append(iconButton('trash', 'Delete ' + what, () => remove(entry))); line.append(go, tools); row.appendChild(line);
+      if (entry.note) row.appendChild(element('p', entry.note, 'row__note'));
+      host.appendChild(row);
+    });
+  };
+  const renderCounts = () => {
+    const counts = core.TYPES.map(type => [type, current.mistakes.filter(item => item.type === type).length]).filter(([, count]) => count).sort((a, b) => b[1] - a[1]);
+    $('mistakeCounts').replaceChildren(...counts.map(([type, count]) => { const row = element('li'), bar = element('i'); bar.style.setProperty('--share', count / counts[0][1] * 100 + '%'); row.append(element('span', type), element('span', String(count)), bar); return row; }));
+    if (!counts.length) $('mistakeCounts').appendChild(element('li', 'No mistakes tagged yet.', 'panel-empty'));
+  };
+  const renderMarks = () => {
+    const host = $('trackMarks'), duration = adapter.duration(); host.replaceChildren(); if (!current || !(duration > 0)) return;
+    const width = host.clientWidth; let lastNumber = -99;
+    const mark = (time, className, label, action) => { const node = button(undefined, action, 'mark ' + className); node.style.left = Math.min(100, time / duration * 100) + '%'; node.title = label; node.tabIndex = -1; host.appendChild(node); return node; };
+    sortedRounds().forEach(item => {
+      const node = mark(item.start, 'mark--round', 'Round ' + item.round + ', ' + core.stamp(item.start), () => adapter.seek(item.start)), x = item.start / duration * width;
+      node.textContent = item.round; node.dataset.round = item.id; if (x - lastNumber < 17) node.classList.add('is-bare'); else lastNumber = x;
+      node.classList.toggle('is-now', item.id === shownRound);
+    });
+    entries().forEach(entry => mark(entry.time, 'mark--tag mark--' + entry.kind, entry.title + ', ' + core.stamp(entry.time), () => jumpTo(entry.time)));
+  };
+  const renderSaved = () => {
+    const list = [...reviews.values()].sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated)); $('vodSaved').hidden = !list.length;
+    $('savedReviews').replaceChildren(...list.map(review => {
+      const row = element('li', undefined, 'vod-saved-row'), open = button(undefined, () => select(review.source), 'vod-open-review'), parts = [[review.detectedRounds.length, 'round'], [review.mistakes.length, 'mistake'], [review.rounds.length, 'point'], [ink.groups(review.drawings).length, 'drawing']];
+      open.append(element('span', name(review)), element('small', parts.filter(([count]) => count).map(([count, word]) => count + ' ' + word + (count === 1 ? '' : 's')).join(', ') || 'no tags yet'));
+      row.append(open, element('span', new Date(review.updated).toLocaleDateString(), 'vod-saved-date'), button('Delete', () => deleteSaved(review), 'rbtn vod-mini')); return row;
+    }));
+  };
+  const render = () => {
+    syncControls();
+    if (!current) { renderSaved(); return; }
+    // An open edit form survives anything that redraws the lists behind it.
+    if (!editing) { renderDetectedRounds(); renderTags(); }
+    renderCounts(); renderMarks(); sync();
+  };
+
+  /* ---------- round detection ---------- */
+  const railLabel = text => { const node = document.querySelector('[data-panel="rounds"] span'); if (node.textContent !== text) node.textContent = text; };
+  const stopAnalysis = retry => { if (analysisTask && retry) analysisTried.delete(current?.key); analysisTask?.abort(); analysisTask = null; railLabel('rounds'); };
+  const startAnalysis = async automatic => {
+    if (!loaded || !current || analysisTask || current.source.type !== 'file') return;
+    const key = current.key, expected = token;
+    if (automatic && (current.detectedRounds.length || analysisTried.has(key))) return;
+    if (!automatic && current.detectedRounds.length && !confirmAction('Replace the detected round timestamps? Your tags and drawings stay saved.')) return;
+    analysisTried.add(key); $('hudOptions').open = false;
+    const task = new AbortController(); analysisTask = task; syncControls(); if (!editing) renderDetectedRounds();
+    const started = performance.now(), bar = $('scanBar').firstElementChild; bar.style.width = '0';
+    let phase = 'Getting ready to find your rounds.', finishAt = null, estimating = false;
+    const updateElapsed = () => {
+      if (analysisTask !== task || task.signal.aborted || expected !== token || current?.key !== key) return;
+      // The ETA counts down every second between progress reports.
+      const left = finishAt !== null ? Math.ceil((finishAt - performance.now()) / 1000) : null;
+      const eta = left !== null ? (left > 0 ? ' ETA ' + core.stamp(left) + '.' : ' Finishing up.') : estimating ? ' Working out the ETA.' : '';
+      $('roundAnalysisStatus').textContent = phase + eta + ' ' + core.stamp(Math.floor((performance.now() - started) / 1000)) + ' elapsed.';
+    };
+    const setPhase = text => { phase = text; updateElapsed(); };
+    const elapsedTimer = setInterval(updateElapsed, 1000);
+    task.signal.addEventListener('abort', () => clearInterval(elapsedTimer), { once: true });
+    try {
+      updateElapsed();
       const duration = adapter.duration();
-      if (!Number.isFinite(duration) || duration <= 0) throw new Error('Wait for the recording duration, then analyze again.');
-      setPhase('Loading the on-device HUD reader.');
+      if (!Number.isFinite(duration) || duration <= 0) throw new Error('This recording has no length yet. Wait a moment, then scan again.');
       let scanStarted = null;
       const rounds = await window.KixotHudAnalysis.scan({ src: objectUrl, duration, boxes: window.KixotHudSettings.getBoxes(), signal: task.signal,
         progress: fraction => {
+          if (analysisTask !== task) return;
           if (scanStarted === null) scanStarted = performance.now();
-          const elapsed = (performance.now() - scanStarted) / 1000;
-          estimating = true;
+          const elapsed = (performance.now() - scanStarted) / 1000, percent = Math.round(fraction * 100) + '%';
+          estimating = true; bar.style.width = percent; railLabel(percent);
           if (fraction > 0 && fraction < 1 && elapsed >= 2) finishAt = performance.now() + elapsed * (1 - fraction) / fraction * 1000;
-          setPhase('Scanning HUD: ' + Math.round(fraction * 100) + '%.');
+          setPhase('Finding your rounds: ' + percent + '.');
         } });
       if (expected !== token || current?.key !== key || task.signal.aborted) return;
-      const validated = core.validateDetectedRounds(rounds);
+      const validated = core.validateDetectedRounds(rounds); analysisTask = null;
       if (validated.length) { current.detectedRounds = validated; save(); }
-      $('roundAnalysisStatus').textContent = validated.length ? 'Round start times detected. Review them for replays and delayed score updates.' : 'No complete rounds could be read. Adjust the HUD boxes around the timer and scores, then close that panel to scan again. Existing markers were kept.';
-      if (!validated.length) $('hudOptions').open = true;
+      $('roundAnalysisStatus').textContent = validated.length ? validated.length + (validated.length === 1 ? ' round' : ' rounds') + ' found. Click one to jump to it, or fix its time with the pencil.' : 'No full rounds found. If this video has whole rounds, adjust the HUD boxes below, then scan again.';
     } catch (error) {
-      if (expected === token && error.name !== 'AbortError') {
-        $('roundAnalysisStatus').textContent = error.message;
-      }
-    } finally { clearInterval(elapsedTimer); if (analysisTask === task) { analysisTask = null; syncControls(); } }
+      if (expected === token && error.name !== 'AbortError') $('roundAnalysisStatus').textContent = error.message;
+    } finally {
+      clearInterval(elapsedTimer);
+      if (analysisTask === task) analysisTask = null;
+      if (!analysisTask) railLabel('rounds');
+      if (current && !editing) renderDetectedRounds();
+      syncControls(); if (current) { renderMarks(); sync(); }
+    }
   };
-  // Detection starts by itself when a video is ready. Closing the HUD box panel reruns it.
-  $('hudOptions').addEventListener('toggle', () => { if (!$('hudOptions').open && loaded && current?.source.type === 'file' && !current.detectedRounds.length) startAnalysis(false); });
-  $('cancelRoundAnalysis').addEventListener('click', () => { stopAnalysis(); syncControls(); $('roundAnalysisStatus').textContent = 'HUD scan stopped. Existing markers were kept.'; });
-  const deleteSaved = review => {
-    if (!confirmAction('Delete this saved review and all its tags?')) return;
-    try { localStorage.removeItem(prefix + review.key); damaged.delete(review.key); } catch { warning('Removed from this visit only. Browser storage could not delete the saved copy.'); }
-    reviews.delete(review.key);
-    if (current?.key === review.key) { token++; cleanPlayer(); current = null; try { sessionStorage.removeItem('kixot_vod_active_v1'); } catch {} }
-    render(); message('Review deleted.');
-  };
-  const download = (data, extension, source) => {
-    let url;
-    try {
-      url = URL.createObjectURL(new Blob([data], { type: 'text/plain' }));
-      const link = element('a'); link.href = url; link.download = 'kixot-notes.' + extension; document.body.appendChild(link); link.click(); link.remove();
-      message('Export ready.'); window.KixotAnalytics?.track('review_exported', source ? { video_source: source } : {});
-    } catch { message('Export failed. Try sharing as text.'); }
-    if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-  $('localFile').addEventListener('change', () => {
-    const file = $('localFile').files?.[0]; if (!file) return;
-    if (!file.type.startsWith('video/') && !/\.(mp4|webm|ogv|mov|m4v)$/i.test(file.name)) { message('Choose a video file.'); $('localFile').value = ''; return; }
-    select({ type: 'file', name: file.name, size: file.size, lastModified: file.lastModified }, file); $('localFile').value = '';
-  });
-  $('markRound').addEventListener('click', () => {
-    const value = adapter.currentTime(); if (value === null) { message('Load a playable video first.'); return; }
-    if (current.rounds.length >= 1000) { message('Point limit reached. Export this review first.'); return; }
-    current.rounds.push({ id: uid(), time: value, label: 'Point ' + current.nextRound++ }); save(); message('Point marked. Use Jump to return to it.'); analytics('round_marked');
-  });
-  $('tagMistake').addEventListener('click', () => {
+
+  /* ---------- tagging ---------- */
+  const typeInputs = () => [...document.querySelectorAll('#mistakeTypes input')];
+  const openTag = () => {
     const value = adapter.currentTime(); if (value === null) return;
-    $('mistakeTime').value = Number(value.toFixed(3)); $('mistakeForm').hidden = false; $('mistakeNote').value = ''; $('mistakeType').focus();
+    playAfterTag = !local.paused || (playAfterTag && !$('mistakeForm').hidden); adapter.pause(); setTool('pointer'); setPanel('tags');
+    $('mistakeTime').value = clock(value); $('mistakeNote').value = ''; typeInputs().forEach(node => { node.checked = false; }); $('mistakeForm').hidden = false; typeInputs()[0].focus();
+  };
+  const closeTag = () => {
+    $('mistakeForm').hidden = true; studio.focus({ preventScroll: true });
+    if (playAfterTag && loaded) local.play()?.catch(() => {});
+    playAfterTag = false;
+  };
+  const markPoint = () => {
+    const value = adapter.currentTime(); if (value === null) return;
+    if (current.rounds.length >= 1000) { message('Point limit reached. Export this review first.'); return; }
+    current.rounds.push({ id: uid(), time: value, label: 'Point ' + current.nextRound++ }); if (save()) message('Point marked at ' + core.stamp(value) + '.'); analytics('round_marked');
+  };
+  core.TYPES.forEach((type, index) => {
+    const label = element('label'), radio = element('input'); radio.type = 'radio'; radio.name = 'mistakeType'; radio.value = type; label.title = 'Press ' + (index + 1); label.append(radio, element('span', type));
+    // Picking with the mouse moves straight on to the note; Enter then saves.
+    label.addEventListener('click', event => { if (event.detail) setTimeout(() => $('mistakeNote').focus(), 0); });
+    $('mistakeTypes').appendChild(label);
   });
-  $('cancelMistake').addEventListener('click', () => { $('mistakeForm').hidden = true; });
+  $('mistakeForm').addEventListener('keydown', event => {
+    if (event.key === 'Escape') { event.stopPropagation(); closeTag(); return; }
+    if (event.target.type === 'radio' && /^[1-8]$/.test(event.key)) { event.preventDefault(); event.stopPropagation(); typeInputs()[event.key - 1].checked = true; $('mistakeNote').focus(); return; }
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.target.type !== 'submit' && event.target.id !== 'cancelMistake') { event.preventDefault(); $('mistakeForm').requestSubmit(); }
+  });
   $('mistakeForm').addEventListener('submit', event => {
     event.preventDefault(); if (!current || !loaded) return;
-    const value = core.time($('mistakeTime').value), type = $('mistakeType').value;
-    if (value === null) { message('Use seconds or mm:ss, up to 24 hours.'); return; }
-    const duration = adapter.duration();
-    if (Number.isFinite(duration) && duration > 0 && value > duration) { message('That timestamp is outside this video.'); return; }
+    const value = readTime($('mistakeTime')), type = typeInputs().find(node => node.checked)?.value; if (value === null) return;
+    if (!type) { message('Pick the type of mistake.'); typeInputs()[0].focus(); return; }
     if (current.mistakes.length >= 5000) { message('Tag limit reached. Export this review first.'); return; }
-    current.mistakes.push({ id: uid(), time: value, type, note: $('mistakeNote').value }); $('mistakeForm').hidden = true;
-    save(); message('Mistake tagged.'); analytics('mistake_tag_added', { mistake_type: type.toLowerCase().replaceAll(' ', '_') });
+    current.mistakes.push({ id: uid(), time: value, type, note: $('mistakeNote').value.trim() });
+    if (save()) message('Mistake tagged at ' + core.stamp(value) + '.'); closeTag(); analytics('mistake_tag_added', { mistake_type: type.toLowerCase().replaceAll(' ', '_') });
   });
-  $('exportReviewText').addEventListener('click', () => { if (current) download(core.reviewText(current), 'txt', current.source.type); });
-  $('exportAllReviews').addEventListener('click', () => download([...reviews.values()].sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated)).map(review => core.reviewText(review)).join('\n\n' + '='.repeat(40) + '\n\n'), 'txt'));
-  $('deleteReview').addEventListener('click', () => { if (current) deleteSaved(current); });
+
+  /* ---------- saving out ---------- */
+  const deleteSaved = review => {
+    if (!confirmAction('Delete this saved review with all its tags and drawings?')) return;
+    try { localStorage.removeItem(prefix + review.key); damaged.delete(review.key); } catch { warning('Removed from this visit only. Browser storage could not delete the saved copy.'); }
+    reviews.delete(review.key);
+    if (current?.key === review.key) closeStudio();
+    render(); message('Review deleted.');
+  };
+  const downloadBlob = (blob, fileName) => {
+    const url = URL.createObjectURL(blob), link = element('a'); link.href = url; link.download = fileName; document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const download = (data, source) => {
+    try { downloadBlob(new Blob([data], { type: 'text/plain' }), 'kixot-notes.txt'); message('Notes exported.'); window.KixotAnalytics?.track('review_exported', source ? { video_source: source } : {}); }
+    catch { message('Export failed. Try copying the notes.'); }
+  };
+  const saveFrame = () => {
+    if (!loaded) return;
+    try {
+      const canvas = element('canvas'), ctx = canvas.getContext('2d'); canvas.width = local.videoWidth; canvas.height = local.videoHeight;
+      ctx.drawImage(local, 0, 0, canvas.width, canvas.height); layer.frame(ctx, canvas.width, canvas.height);
+      const at = core.stamp(local.currentTime).replaceAll(':', '-');
+      canvas.toBlob(blob => { if (!blob) { message('This frame could not be saved.'); return; } downloadBlob(blob, 'kixot-frame-' + at + '.png'); message('Frame saved.'); }, 'image/png');
+    } catch { message('This frame could not be saved.'); }
+  };
+
+  /* ---------- wiring ---------- */
+  $('localFile').addEventListener('change', () => { const file = $('localFile').files?.[0]; chooseFile(file); $('localFile').value = ''; });
+  $('emptyChoose').addEventListener('click', () => $('localFile').click());
+  let dragDepth = 0;
+  const carriesFile = event => [...(event.dataTransfer?.types || [])].includes('Files');
+  document.addEventListener('dragenter', event => { if (carriesFile(event)) { dragDepth++; $('vodDrop').classList.add('is-over'); } });
+  document.addEventListener('dragleave', event => { if (carriesFile(event) && --dragDepth <= 0) { dragDepth = 0; $('vodDrop').classList.remove('is-over'); } });
+  document.addEventListener('dragover', event => { if (carriesFile(event)) event.preventDefault(); });
+  document.addEventListener('drop', event => { if (!carriesFile(event)) return; event.preventDefault(); dragDepth = 0; $('vodDrop').classList.remove('is-over'); chooseFile(event.dataTransfer.files[0]); });
+  each('[data-tool]', node => node.addEventListener('click', () => setTool(node.dataset.tool)));
+  each('[data-panel]', node => node.addEventListener('click', () => setPanel(panel === node.dataset.panel ? null : node.dataset.panel)));
+  const clicks = {
+    closeStudio, tagMistake: openTag, markRound: markPoint, cancelMistake: closeTag, playToggle: togglePlay, back5: () => skip(-5), next5: () => skip(5), frameBack: () => stepFrame(-1), frameNext: () => stepFrame(1),
+    prevRound: () => jumpRound(-1), nextRound: () => jumpRound(1), muteToggle: toggleMute, fullToggle: toggleFull, inkUndo: () => travel(past, future), inkRedo: () => travel(future, past), inkSave: saveFrame, saveFrame,
+    inkClear: () => { const group = layer.visible(); if (!group) { message('Nothing is drawn on this frame.'); return; } changeDrawings(current.drawings.filter(item => !group.items.includes(item)), group.time); message('Drawing cleared. Undo brings it back.'); },
+    cancelRoundAnalysis: () => { stopAnalysis(); render(); $('roundAnalysisStatus').textContent = 'Stopped looking for rounds.'; }, scanAgain: () => startAnalysis(false),
+    exportReviewText: () => { if (current) download(core.reviewText(current), current.source.type); }, deleteReview: () => { if (current) deleteSaved(current); }, closeShare: () => { $('manualShare').hidden = true; },
+    exportAllReviews: () => download([...reviews.values()].sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated)).map(review => core.reviewText(review)).join('\n\n' + '='.repeat(40) + '\n\n'))
+  };
+  for (const [id, action] of Object.entries(clicks)) $(id).addEventListener('click', () => action());
   $('shareReview').addEventListener('click', async () => {
     if (!current) return;
     const text = core.reviewText(current), source = current.source.type;
-    try { await navigator.clipboard.writeText(text); message('Review copied.'); window.KixotAnalytics?.track('review_exported', { video_source: source }); }
-    catch { $('manualShare').hidden = false; $('shareText').value = text; $('shareText').focus(); $('shareText').select(); message('Select and copy the review text below.'); }
+    try { await navigator.clipboard.writeText(text); message('Notes copied.'); window.KixotAnalytics?.track('review_exported', { video_source: source }); }
+    catch { $('manualShare').hidden = false; $('shareText').value = text; $('shareText').focus(); $('shareText').select(); message('Select and copy your notes.'); }
   });
-  $('shareText').addEventListener('copy', () => { if (current) analytics('review_exported'); });
-  $('closeShare').addEventListener('click', () => { $('manualShare').hidden = true; });
-  core.TYPES.forEach(type => $('mistakeType').appendChild(new Option(type, type)));
+  seekBar.addEventListener('input', () => { if (loaded) { layer.jumped(); local.currentTime = Number(seekBar.value); sync(); } });
+  $('volume').addEventListener('input', () => { prefs.volume = Number($('volume').value); prefs.muted = false; applySound(); });
+  $('volume').addEventListener('change', savePrefs);
+  $('speed').addEventListener('change', () => { local.playbackRate = Number($('speed').value); $('speed').blur(); });
+  $('hudOptions').addEventListener('toggle', () => { $('hudPreview').hidden = !$('hudOptions').open || !loaded; if ($('hudOptions').open) setTool('pointer'); });
+  $('fullToggle').hidden = !document.fullscreenEnabled;
+  new ResizeObserver(() => { if (!studio.hidden) fit(); }).observe($('stage'));
+
+  const toolKeys = { v: 'pointer', p: 'pen', l: 'line', a: 'arrow', c: 'circle', b: 'box', w: 'text', e: 'eraser' };
+  const keys = { t: openTag, k: markPoint, m: toggleMute, f: toggleFull, ',': () => stepFrame(-1), '.': () => stepFrame(1), '[': () => jumpRound(-1), ']': () => jumpRound(1) };
+  document.addEventListener('keydown', event => {
+    if (studio.hidden || event.defaultPrevented || typing(event.target)) return;
+    const key = event.key.toLowerCase(), run = action => { event.preventDefault(); action(); };
+    if (event.ctrlKey || event.metaKey) {
+      if (event.altKey) return;
+      if (key === 'z') run(() => event.shiftKey ? travel(future, past) : travel(past, future)); else if (key === 'y') run(() => travel(future, past));
+      return;
+    }
+    if (event.altKey) return;
+    if (event.code === 'Space') { if (event.target.closest?.('button, a, summary, [type="radio"]')) return; run(() => { if (!event.repeat) togglePlay(); }); return; }
+    if (key === 'escape') { if (tool !== 'pointer') run(() => setTool('pointer')); return; }
+    if ((key === 'arrowleft' || key === 'arrowright') && event.target.id !== 'volume' && event.target.type !== 'radio') { run(() => skip((key === 'arrowleft' ? -1 : 1) * (event.shiftKey ? 1 : 5))); return; }
+    if (event.repeat && ![',', '.'].includes(key)) return;
+    if (toolKeys[key]) { if (loaded) run(() => setTool(toolKeys[key])); return; }
+    if (keys[key]) run(keys[key]);
+  });
   document.addEventListener('visibilitychange', () => { if (document.hidden) adapter.pause(); });
-  window.addEventListener('pagehide', () => { stopAnalysis(); adapter.pause(); if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; } });
+  window.addEventListener('pagehide', () => { stopAnalysis(true); adapter.pause(); if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; } });
   window.addEventListener('pageshow', event => { if (event.persisted && current?.source.type === 'file') select(current.source); });
-  render();
-  try { const saved = sessionStorage.getItem('kixot_vod_active_v1'); if (saved && reviews.has(saved)) select(reviews.get(saved).source); } catch {}
+  syncInk(); applySound(); render();
+  try { const saved = sessionStorage.getItem(activeKey); if (saved && reviews.has(saved)) select(reviews.get(saved).source); } catch {}
 })();

@@ -4,7 +4,7 @@ Plain HTML, CSS and JavaScript, with an optional private Node service for round 
 
 - `index.html`: existing hero, portfolio and Dojo/VOD previews.
 - `dojo.html`: mode chooser, quick start, plan builder, range sensitivity and local progress.
-- `vod.html`: review of the player's own recordings, on-device round detection, custom points, mistake tags and local saves.
+- `vod.html`: review of the player's own recordings in a full-screen review room: on-device round detection, drawing on the video, mistake tags, custom points and local saves.
 - `css/`, `js/`, `assets/`: styles, behavior and existing site assets.
 - `training.html` and `pages/training.html`: compatibility redirects to the Dojo.
 
@@ -30,6 +30,8 @@ The shared cursor stays a plus and becomes a dot over interactive controls. Poin
 
 The black folder and branched menu are vanilla adaptations of React Bits, with the source license in `THIRD_PARTY_NOTICES.md`. The folder label reads Kixot in the Apple system font stack; the branches use Courier. The gap beneath the folder keeps the menu open while crossing into its branches.
 
+Choosing or dropping a video opens the review room (`#studio`), which fills the window: a toolbar down the side (drawing tools, tag a mistake, mark a point, and the Rounds, Tags and Summary panels), the video, and its own play bar with rounds and tags marked on it. Only the open panel scrolls. On upright phones and tablets the video sits on top and the toolbar runs under it. `js/vod-draw.js` is the drawing layer: shapes are saved with the review as whole units of 1/10000 of the picture against one moment, show for three seconds while playing, and stay on their own frame when paused. Undo covers drawings only. A frame can be saved as a PNG with its drawings.
+
 VOD reviews are versioned browser saves, exported as plain-text notes files (one review or all of them) and shareable as text. There is no JSON export or import. Local playback uses object URLs. Round detection is an on-device HUD detector: no API key or upload is needed. It reads the visible Valorant timer and scores with lazy-loaded Tesseract.js, requiring observed buy-to-live timer resets and persistent score increments. It samples every two seconds and refines readable transitions to a 0.25-second window. Up to four readers (half the device's cores) read the timeline in parallel, each with its own copy of the video and its own text reader; on a generated 16-minute test recording this cut the scan from about 24 to about 9 seconds. Results are unconfirmed candidates: replays and delayed score updates require review. Standard HUD boxes can be adjusted for cropped footage. Missing WebM duration metadata is recovered without autoplay.
 
 Vercel Analytics uses its bundled vanilla JavaScript SDK, without React or a build step. There is no analytics popup. Enable Analytics in the Vercel project and redeploy to collect page views. Local previews do not send Vercel page views. GA4 uses the owner's supplied `G-YKWM2XBXYY` ID. Browser tests intercept analytics so synthetic visits do not reach Google. The owner reports Search Console is already verified. Live collection still needs confirmation after publication. See [analytics setup](docs/analytics.md).
@@ -44,9 +46,9 @@ Backups: `713f52e` is the original site; `b780288` is the prompt 1 state before 
 
 The Dojo has a Vandal skin picker. Skin names, tiers and renders load from valorant-api.com at runtime, grouped by tier, and the choice persists locally. Kill streaks play five rising chimes generated in the browser, the fifth being the ace, and a missed shot restarts the streak. `assets/dojo-assets.json` optionally lists replacement sound files in `assets/audio/` (`killSounds`, first to fifth kill) and 3D models in `assets/models/vandal/` (`vandalModels`, skin name to a `.glb` file, or `{ "file", "rotateY", "scale" }`). A skin without a model shows its official render held in the gun position; the Standard Vandal keeps the built-in gun. No models or audio files are bundled, eight fan-made Vandal models (CC Attribution, credited in `assets/models/vandal/CREDITS.txt`) are fetched with `tools/get-vandal-models.cjs`, which reads a Sketchfab token from the environment.
 
-VOD round detection starts by itself when a video is ready; there is no Analyze button. The on-device scan shows a live ETA. Changing the analyzer or closing the HUD box panel reruns it when no rounds were found. The browser tests that click `#analyzeRounds` predate this change and need updating before they are run again.
+VOD round detection starts by itself when a video is ready; there is no Analyze button. The on-device scan shows a live ETA. `Scan again` in the Rounds panel reruns it, for example after moving the HUD boxes, which are dragged directly on the video. The Playwright scripts that drive `/vod` predate this and the review room, and need rewriting before they are run again.
 
-All Dojo sound goes through one volume setting (Advanced settings, the pause screen, or `M` to mute mid-run), saved locally as `kixot_sound`. The default is `soft`: short quiet hit ticks. `skin kill sounds` plays the picked skin's kill sounds, first to fifth and then the ace until a miss, with every clip brought to the same level first. `off` is silent.
+All Dojo sound goes through one volume setting (Advanced settings, the pause screen, or `M` to mute mid-run), saved locally as `kixot_sound`. The default is `skin kill sounds`: the picked skin's kill sounds, first to fifth and then the ace until a miss, with every clip brought to the same quiet level first. `soft` is short hit ticks and `off` is silent.
 
 Tracking fires for as long as the left mouse button (or the on-screen fire button) is held. The bot is grey until it is being hit, then lights up and glows, and a prompt says to hold whenever the button is up. Pausing opens restart and the other exercises; both drop the unfinished run.
 
