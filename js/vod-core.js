@@ -67,7 +67,13 @@
       ids.add(item.id); return { id: item.id, time: item.time };
     };
     const rounds = value.rounds.map(item => { const safe = entry(item); if (!text(item.label, 60) || !item.label.trim()) throw new Error('Invalid round label.'); return { ...safe, label: item.label }; });
-    const mistakes = value.mistakes.map(item => { const safe = entry(item); if (!TYPES.includes(item.type) || !text(item.note, 1000)) throw new Error('Invalid mistake.'); return { ...safe, type: item.type, note: item.note }; });
+    // Where on the picture it happened, in the same units as drawings. Older tags have no spot.
+    const spot = item => {
+      if (item.x === undefined && item.y === undefined) return {};
+      if (!integer(item.x, 10000) || !integer(item.y, 10000)) throw new Error('Invalid mistake.');
+      return { x: item.x, y: item.y };
+    };
+    const mistakes = value.mistakes.map(item => { const safe = entry(item); if (!text(item.type, 120) || !item.type.trim() || !text(item.note, 1000)) throw new Error('Invalid mistake.'); return { ...safe, type: item.type, note: item.note, ...spot(item) }; });
     const detectedRounds = validateDetectedRounds(value.detectedRounds || []);
     const drawings = validateDrawings(value.drawings || []);
     return { version: 1, key: key(source), source, updated: value.updated, nextRound: value.nextRound, rounds, mistakes, detectedRounds, drawings };
@@ -78,12 +84,18 @@
     if (new Set(reviews.map(review => review.key)).size !== reviews.length) throw new Error('Duplicate video reviews.');
     return reviews;
   };
+  // The player's own words can be the mistake, so counts cover those too, however they were capitalised.
+  const counts = mistakes => {
+    const found = new Map(TYPES.map(type => [type.toLowerCase(), [type, 0]]));
+    mistakes.forEach(({ type }) => { const id = type.toLowerCase(); if (!found.has(id)) found.set(id, [type, 0]); found.get(id)[1]++; });
+    return [...found.values()];
+  };
   const reviewText = review => ['Kixot VOD review', review.source.type === 'youtube' ? 'YouTube: https://www.youtube.com/watch?v=' + review.source.videoId : 'Local file: ' + review.source.name,
     ...(review.rounds.length ? ['', 'My points', ...review.rounds.map(round => stamp(round.time) + ' ' + round.label)] : []), '', 'My tagged mistakes',
     ...review.mistakes.map(mistake => stamp(mistake.time) + ' ' + mistake.type + (mistake.note ? ': ' + mistake.note : '')),
     ...(review.drawings?.length ? ['', 'My drawings', ...new Set([...review.drawings].sort((a, b) => a.time - b.time).map(item => stamp(item.time)))] : []),
-    '', 'My tagged counts', ...TYPES.map(type => type + ': ' + review.mistakes.filter(item => item.type === type).length),
+    '', 'My tagged counts', ...counts(review.mistakes).map(([type, count]) => type + ': ' + count),
     '', 'Detected rounds (check timestamps)', ...(review.detectedRounds || []).map(item => stamp(item.start) + ' to ' + stamp(item.end) + ' Map ' + item.map + ' Round ' + item.round + (item.confirmed ? ' (confirmed)' : ' (' + item.confidence + ' confidence)'))].join('\n');
-  const api = Object.freeze({ TYPES, TOOLS, COLORS, parseYouTube, time, stamp, key, validateReview, validateImport, validateDetectedRounds, validateDrawings, reviewText });
+  const api = Object.freeze({ TYPES, TOOLS, COLORS, parseYouTube, time, stamp, key, validateReview, validateImport, validateDetectedRounds, validateDrawings, counts, reviewText });
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else scope.KixotVodCore = api;
 })(globalThis);

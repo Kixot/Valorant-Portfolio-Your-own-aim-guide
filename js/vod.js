@@ -8,6 +8,7 @@
   const studio = $('studio'), local = $('localPlayer'), seekBar = $('seekBar');
   let current = null, token = 0, objectUrl = null, loaded = false, localDuration = 0;
   let analysisTask = null, foundSoFar = null, tool = 'pointer', panel = null, playAfterTag = false, frameLength = 1 / 30, statusTimer = 0;
+  let menu = null, mouseAt = null, swallow = false, quiet = false, pinFrom = null, pinKept = new Set(), pinned = null, justTagged = null, held = null, dragged = false;
   let past = [], future = [], editing = false;
   const analysisTried = new Set();
   const each = (selector, action) => document.querySelectorAll(selector).forEach(action);
@@ -65,7 +66,7 @@
       if (!loaded || core.time(value) === null) { message('Choose the matching video first.'); return false; }
       const duration = adapter.duration();
       if (duration > 0 && value > duration) { message('That timestamp is outside this video.'); return false; }
-      layer.jumped(); local.currentTime = value; sync(); return true;
+      jumped(); local.currentTime = value; sync(); return true;
     },
     pause() { try { local.pause(); } catch {} }
   };
@@ -76,13 +77,16 @@
     begin() { if (!loaded) return false; if (current.drawings.length >= 2000) { message('Drawing limit reached. Clear some first.'); return false; } adapter.pause(); return true; },
     change: (next, time) => changeDrawings(next, time)
   });
+  const jumped = () => { layer.jumped(); pinFrom = justTagged = null; pinKept.clear(); };
+  // Drawings and mistakes share one undo list. Both are replaced, never changed in place.
+  const snapshot = time => ({ drawings: current.drawings, mistakes: current.mistakes, time });
+  const remember = time => { past.push(snapshot(time)); if (past.length > 100) past.shift(); future = []; };
   const changeDrawings = (next, time) => {
-    past.push({ drawings: current.drawings, time }); if (past.length > 100) past.shift(); future = [];
-    current.drawings = next; if (save()) message('Drawing saved at ' + core.stamp(time ?? local.currentTime) + '.'); layer.refresh(true);
+    remember(time); current.drawings = next; if (save()) message('Drawing saved at ' + core.stamp(time ?? local.currentTime) + '.'); layer.refresh(true);
   };
   const travel = (from, to) => {
     const step = from.pop(); if (!step || !current) return;
-    to.push({ drawings: current.drawings, time: step.time }); current.drawings = step.drawings;
+    to.push(snapshot(step.time)); current.drawings = step.drawings; current.mistakes = step.mistakes;
     // Show the frame that changed, so an undo is never invisible.
     if (loaded && step.time !== undefined && Math.abs(local.currentTime - step.time) > .02) { adapter.pause(); adapter.seek(step.time); }
     save(); layer.refresh(true);
@@ -107,7 +111,7 @@
     // Whole screen pixels only: a video that sits half a pixel off is drawn blurred.
     const whole = value => Math.floor(value * scale + .01) / scale, w = whole(fitted), h = whole(fitted / ratio);
     screen.width = w + 'px'; screen.height = h + 'px'; screen.left = whole((width - w) / 2) + 'px'; screen.top = whole((height - h) / 2) + 'px';
-    layer.refresh(true); renderMarks();
+    layer.refresh(true); renderMarks(); placeMenu();
   };
   let shownRound = null, tickFrame = 0;
   const sync = () => {
@@ -115,7 +119,7 @@
     seekBar.max = duration || 1; seekBar.value = time; seekBar.style.setProperty('--fill', (duration ? time / duration * 100 : 0) + '%');
     seekBar.setAttribute('aria-valuetext', core.stamp(time) + ' of ' + core.stamp(duration));
     const now = core.stamp(time); if ($('timeNow').textContent !== now) $('timeNow').textContent = now;
-    layer.refresh();
+    layer.refresh(); renderPins();
     const round = loaded ? sortedRounds().filter(item => item.start <= time + .05).at(-1) : null, id = round && time <= round.end + 40 ? round.id : null;
     if (id !== shownRound) {
       shownRound = id; $('roundNow').textContent = id ? 'Round ' + round.round : '';
@@ -138,11 +142,14 @@
   };
   const setIcon = (id, iconName, label) => { $(id).replaceChildren(icon(iconName)); $(id).setAttribute('aria-label', label); };
   const syncPlay = () => { setIcon('playToggle', local.paused ? 'play' : 'pause', local.paused ? 'Play' : 'Pause'); tick(); };
-  local.addEventListener('play', () => { layer.jumped(); syncPlay(); measure(); });
+  local.addEventListener('play', () => { const saved = justTagged; playAfterTag = false; jumped(); justTagged = saved; syncPlay(); measure(); });
   local.addEventListener('pause', syncPlay);
   ['timeupdate', 'seeked', 'loadeddata'].forEach(event => local.addEventListener(event, () => { if (local.paused) sync(); }));
   local.addEventListener('loadedmetadata', fit);
-  local.addEventListener('click', togglePlay);
+  local.addEventListener('click', event => {
+    quiet = swallow || tool === 'tag';
+    if (swallow) swallow = false; else if (tool === 'tag') openMenu({ spot: spotAt(event) }); else togglePlay();
+  });
   const applySound = () => {
     local.volume = prefs.volume / 100; local.muted = prefs.muted; const silent = prefs.muted || prefs.volume === 0;
     setIcon('muteToggle', silent ? 'mute' : 'sound', silent ? 'Unmute' : 'Mute'); $('volume').value = silent ? 0 : prefs.volume; $('volume').style.setProperty('--fill', $('volume').value + '%');
@@ -170,13 +177,15 @@
     if (tool === 'pointer' ? true : edge && !event.buttons) wake();
   });
   studio.addEventListener('pointerdown', event => { if (!full) return; if (event.target === $('inkCanvas')) { clearTimeout(awayTimer); rest(); } else wake(); });
-  local.addEventListener('dblclick', toggleFull);
+  local.addEventListener('dblclick', () => { if (!quiet) toggleFull(); });
 
   /* ---------- toolbar and panel ---------- */
   const setTool = next => {
-    tool = next; layer.setTool(next);
+    if (tool === 'tag' && next !== 'tag' && !menu) { if (next === 'pointer') carryOn(); else playAfterTag = false; }
+    tool = next; const inking = next !== 'pointer' && next !== 'tag'; layer.setTool(inking ? next : 'pointer');
+    $('tagMistake').setAttribute('aria-pressed', String(next === 'tag')); $('tagHint').hidden = next !== 'tag'; studio.classList.toggle('is-tagging', next === 'tag');
     each('[data-tool]', node => node.setAttribute('aria-pressed', String(node.dataset.tool === next)));
-    $('inkBar').hidden = next === 'pointer'; studio.classList.toggle('is-inking', next !== 'pointer');
+    $('inkBar').hidden = !inking; studio.classList.toggle('is-inking', inking);
   };
   const setPanel = next => {
     panel = next;
@@ -229,11 +238,11 @@
   };
   const cleanPlayer = () => {
     stopAnalysis(true);
-    loaded = false; adapter.pause(); layer.reset(); past = []; future = []; frameLength = 1 / 30; shownRound = null; playAfterTag = false; editing = false;
+    loaded = false; adapter.pause(); layer.reset(); past = []; future = []; frameLength = 1 / 30; shownRound = null; playAfterTag = false; editing = false; closeMenu(); pinFrom = justTagged = null; pinKept.clear();
     localDuration = 0; local.onloadedmetadata = null; local.onloadeddata = null; local.onseeked = null; local.onerror = null;
     local.removeAttribute('src'); local.load(); local.hidden = true; $('roundNow').textContent = '';
     if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
-    $('mistakeForm').hidden = true; $('manualShare').hidden = true; $('hudOptions').open = false; $('hudPreview').hidden = true; $('roundAnalysisStatus').textContent = ''; $('scanBar').firstElementChild.style.width = '0';
+    $('manualShare').hidden = true; $('hudOptions').open = false; $('hudPreview').hidden = true; $('roundAnalysisStatus').textContent = ''; $('scanBar').firstElementChild.style.width = '0';
   };
   const select = async (source, file) => {
     if (!reviews.has(core.key(source)) && reviews.size >= 200) { message('Saved review limit reached. Export and delete a review first.'); return; }
@@ -324,7 +333,8 @@
   const jumpTo = time => { adapter.pause(); return adapter.seek(time); };
   const remove = entry => {
     if (entry.kind === 'drawing') { changeDrawings(current.drawings.filter(item => !entry.items.includes(item)), entry.time); message('Drawing deleted. Undo brings it back.'); return; }
-    const list = entry.kind === 'mistake' ? current.mistakes : current.rounds; list.splice(list.indexOf(entry.item), 1); save(); message('Deleted.');
+    if (entry.kind === 'mistake') { removeTag(entry.item); return; }
+    current.rounds.splice(current.rounds.indexOf(entry.item), 1); save(); message('Deleted.');
   };
   const editTag = (entry, row) => {
     const time = input(clock(entry.time)), { item } = entry;
@@ -333,12 +343,12 @@
       editForm(row, [field('Time', time), field('Point', label)], () => { const value = readTime(time); if (value === null || !label.value.trim()) return false; item.time = value; item.label = label.value.trim(); });
       return;
     }
-    const type = element('select'), note = element('textarea'); core.TYPES.forEach(value => type.appendChild(new Option(value, value))); type.value = item.type; note.value = item.note; note.maxLength = 1000; note.rows = 2;
-    editForm(row, [field('Time', time), field('Type', type), field('Note', note)], () => { const value = readTime(time); if (value === null) return false; item.time = value; item.type = type.value; item.note = note.value; });
+    const own = isOwn(item.type), type = own ? input(item.type) : element('select'), note = element('textarea'); if (own) type.maxLength = 120; else { core.TYPES.forEach(value => type.appendChild(new Option(value, value))); type.value = item.type; } note.value = item.note; note.maxLength = 1000; note.rows = 2;
+    editForm(row, [field('Time', time), field('Mistake', type), field('Note', note)], () => { const value = readTime(time); if (value === null || !type.value.trim()) return false; changeTag(item, { time: value, type: flat(type.value), note: note.value }); });
   };
   const renderTags = () => {
     const host = $('tagList'), list = entries(); host.replaceChildren();
-    if (!list.length) { host.appendChild(element('li', 'Nothing tagged yet.', 'panel-empty')); return; }
+    if (!list.length) { host.appendChild(element('li', matchMedia('(hover: none)').matches ? 'Nothing tagged yet. Tap mistake, then the spot on the video.' : 'Nothing tagged yet. Right-click the video to tag a mistake.', 'panel-empty')); return; }
     list.forEach(entry => {
       const row = element('li'), line = element('div', undefined, 'row'), tools = element('div', undefined, 'row__tools'), what = entry.title + ' at ' + core.stamp(entry.time); row.dataset.kind = entry.kind;
       const go = button(undefined, () => jumpTo(entry.time), 'row__go'); go.append(icon(entry.icon), element('time', core.stamp(entry.time)), element('b', entry.title)); go.setAttribute('aria-label', 'Jump to ' + what);
@@ -349,7 +359,7 @@
     });
   };
   const renderCounts = () => {
-    const counts = core.TYPES.map(type => [type, current.mistakes.filter(item => item.type === type).length]).filter(([, count]) => count).sort((a, b) => b[1] - a[1]);
+    const counts = core.counts(current.mistakes).filter(([, count]) => count).sort((a, b) => b[1] - a[1]);
     $('mistakeCounts').replaceChildren(...counts.map(([type, count]) => { const row = element('li'), bar = element('i'); bar.style.setProperty('--share', count / counts[0][1] * 100 + '%'); row.append(element('span', type), element('span', String(count)), bar); return row; }));
     if (!counts.length) $('mistakeCounts').appendChild(element('li', 'No mistakes tagged yet.', 'panel-empty'));
   };
@@ -374,7 +384,7 @@
   };
   const render = () => {
     syncControls();
-    if (!current) { renderSaved(); return; }
+    pinned = null; if (!current) { renderPins(); renderSaved(); return; }
     // An open edit form survives anything that redraws the lists behind it.
     if (!editing) { renderDetectedRounds(); renderTags(); }
     renderCounts(); renderMarks(); sync();
@@ -438,36 +448,195 @@
     }
   };
 
-  /* ---------- tagging ---------- */
-  const typeInputs = () => [...document.querySelectorAll('#mistakeTypes input')];
-  const openTag = () => {
-    const value = adapter.currentTime(); if (value === null) return;
-    playAfterTag = !local.paused || (playAfterTag && !$('mistakeForm').hidden); adapter.pause(); setTool('pointer'); setPanel('tags');
-    $('mistakeTime').value = clock(value); $('mistakeNote').value = ''; typeInputs().forEach(node => { node.checked = false; }); $('mistakeForm').hidden = false; typeInputs()[0].focus();
+  /* ---------- tagging on the video ---------- */
+  const tagMenu = $('tagMenu'), tagNote = $('tagNote'), NEAR = .02, FLASH = 1.4;
+  const flat = note => note.replace(/\s+/g, ' ').trim();
+  // A mistake can be one of the list or the player's own words.
+  const isOwn = type => !core.TYPES.includes(type);
+  const ownMistake = words => {
+    const type = flat(words), known = core.TYPES.find(other => other.toLowerCase() === type.toLowerCase());
+    return known ? { type: known, note: '' } : type.length <= 120 ? { type, note: '' } : { type: type.slice(0, 117) + '...', note: type };
   };
-  const closeTag = () => {
-    $('mistakeForm').hidden = true; studio.focus({ preventScroll: true });
-    if (playAfterTag && loaded) local.play()?.catch(() => {});
-    playAfterTag = false;
+  const spotAt = ({ clientX, clientY }) => {
+    const rect = $('screen').getBoundingClientRect(), unit = share => Math.round(Math.min(1, Math.max(0, share)) * 10000);
+    return [unit((clientX - rect.left) / rect.width), unit((clientY - rect.top) / rect.height)];
   };
+  // Tagging holds the video and lets it carry on afterwards if it was playing.
+  const holdVideo = () => { playAfterTag = playAfterTag || !local.paused; adapter.pause(); };
+  const carryOn = () => { const play = playAfterTag && loaded; playAfterTag = false; if (play) local.play()?.catch(() => {}); };
+  const amendTag = (item, next) => { current.mistakes = current.mistakes.map(other => other.id === item.id ? { ...other, ...next } : other); };
+  const changeTag = (item, next) => { remember(next.time ?? item.time); amendTag(item, next); };
+  const removeTag = item => { remember(item.time); current.mistakes = current.mistakes.filter(other => other.id !== item.id); if (save()) message('Tag deleted. Undo brings it back.'); };
+
+  // Like a drawing, a tag belongs to its own frame. It flashes as the video plays past,
+  // and once more right after it is saved.
+  const shownTags = () => {
+    const time = adapter.currentTime(); if (time === null) return [];
+    const tags = current.mistakes.filter(item => item.x !== undefined);
+    if (local.paused) { pinFrom = null; return tags.filter(item => Math.abs(item.time - time) <= NEAR || pinKept.has(item.id)); }
+    if (pinFrom === null) pinFrom = time;
+    const list = tags.filter(item => (item.time >= pinFrom - NEAR || item.id === justTagged) && item.time <= time + NEAR && time < item.time + FLASH);
+    pinKept = new Set(list.map(item => item.id)); return list;
+  };
+  const placePin = (node, x, y) => {
+    node.style.left = x / 100 + '%'; node.style.top = y / 100 + '%';
+    node.classList.toggle('is-left', x > 6800); node.classList.toggle('is-high', y < 1200); node.classList.toggle('is-low', y > 8800); return node;
+  };
+  const renderPins = () => {
+    const list = shownTags(), fresh = menu && !menu.item && menu.spot, host = $('tagPins'), signature = list.map(item => item.id).join() + '|' + (fresh ? 'new' : menu?.item?.id || '');
+    if (signature !== pinned) {
+      pinned = signature;
+      host.replaceChildren(...list.map(item => {
+        const node = placePin(button(undefined, () => openMenu({ item }), 'pin'), item.x, item.y), label = element('span', item.type); node.dataset.id = item.id; node.append(element('i'), label);
+        if (item.note) label.appendChild(element('small', item.note)); node.classList.toggle('is-open', menu?.item?.id === item.id); node.setAttribute('aria-label', 'Change ' + item.type + ' at ' + core.stamp(item.time)); return node;
+      }));
+      if (fresh) { const node = placePin(element('div', undefined, 'pin'), ...fresh); node.appendChild(element('i')); host.appendChild(node); }
+    }
+    if (loaded) list.forEach((item, index) => { host.children[index].style.opacity = local.paused ? 1 : Math.min(1, Math.max(0, (item.time + FLASH - local.currentTime) / .3)); });
+  };
+
+  // The menu opens beside the spot, and under it where there is no room beside it.
+  const placeMenu = () => {
+    if (!menu) return;
+    const area = $('screen').getBoundingClientRect(), { offsetWidth: w, offsetHeight: h } = tagMenu, [u, v] = menu.spot || [5000, 5000], gap = 24, edge = 8;
+    const x = area.left + u / 10000 * area.width, y = area.top + v / 10000 * area.height, right = x + gap + w <= innerWidth - edge, left = x - gap - w >= edge;
+    const beside = menu.spot && (right || left), at = menu.put || (beside ? [right ? x + gap : x - gap - w, y - 28] : [x - w / 2, menu.spot ? y + gap : y - h / 2]);
+    tagMenu.style.left = Math.max(edge, Math.min(innerWidth - w - edge, at[0])) + 'px'; tagMenu.style.top = Math.max(edge, Math.min(innerHeight - h - edge, at[1])) + 'px';
+  };
+  const syncMenu = () => { $('tagSave').disabled = (!menu?.item || isOwn(menu.item.type)) && !tagNote.value.trim(); };
+  const fillMenu = () => {
+    const { item, made } = menu;
+    $('tagWhen').textContent = (item && !made ? 'Change tag at ' : 'Mistake at ') + core.stamp(menu.time); $('tagDelete').hidden = !item;
+    tagNote.placeholder = !item || isOwn(item.type) ? 'or type your own' : 'add a note (optional)';
+    [...$('tagTypes').children].forEach((node, index) => node.setAttribute('aria-pressed', String(core.TYPES[index] === item?.type)));
+    syncMenu(); renderPins();
+  };
+  const openMenu = ({ spot = null, item = null } = {}) => {
+    if (!loaded || !current) return;
+    if (menu?.item) { saveTyped(); item = item && current.mistakes.find(other => other.id === item.id); }
+    const moved = menu && !item; holdVideo();
+    menu = { item, spot: item ? [item.x, item.y] : spot, time: item ? item.time : adapter.currentTime(), at: performance.now() };
+    if (tool === 'tag') setTool('pointer');
+    if (!moved) tagNote.value = !item ? '' : isOwn(item.type) ? item.type : flat(item.note);
+    tagMenu.hidden = false; fillMenu(); placeMenu(); tagMenu.focus({ preventScroll: true });
+  };
+  const closeMenu = () => {
+    if (!menu) return;
+    menu = null; tagMenu.hidden = true; tagNote.value = ''; renderPins(); wake(); studio.focus({ preventScroll: true }); carryOn();
+  };
+  // With a type picked, typed words are its note. Without one, the words are the mistake.
+  // Picking saves at once and leaves the box open for a note, all as one undo step.
+  const saveTag = picked => {
+    if (!menu || !current || !loaded) return;
+    const { item, spot, time } = menu, typed = tagNote.value.trim(), own = !item || isOwn(item.type);
+    let type = picked, note = typed;
+    if (!picked && own) { ({ type, note } = ownMistake(typed)); note = note || item?.note || ''; }
+    else if (item) { type = picked || item.type; if (own) note = item.note || typed; else if (typed === flat(item.note)) note = item.note; }
+    if (item) {
+      if (type !== item.type || note !== item.note) { (menu.made ? amendTag : changeTag)(item, { type, note }); if (save()) message('Tag updated.'); }
+    } else {
+      if (current.mistakes.length >= 5000) { message('Tag limit reached. Export this review first.'); return; }
+      remember(time); justTagged = uid(); current.mistakes = [...current.mistakes, { id: justTagged, time, type, note, ...(spot ? { x: spot[0], y: spot[1] } : {}) }];
+      menu.item = { id: justTagged };
+      // Your own words stay on this device: statistics only say that it was a custom one.
+      if (save()) message((isOwn(type) ? 'Mistake' : type) + ' tagged at ' + core.stamp(time) + '.'); analytics('mistake_tag_added', { mistake_type: isOwn(type) ? 'custom' : type.toLowerCase().replaceAll(' ', '_') });
+    }
+    if (!picked) { closeMenu(); return; }
+    menu.item = current.mistakes.find(other => other.id === menu.item.id); menu.made = true; tagNote.value = flat(menu.item.note); fillMenu();
+    // On a phone the keyboard waits until the note is tapped.
+    if (!matchMedia('(hover: none)').matches) { tagNote.focus({ preventScroll: true }); tagNote.setSelectionRange(tagNote.value.length, tagNote.value.length); }
+  };
+  // Clicking away keeps typed words too. The x and Esc undo nothing that was already picked.
+  const saveTyped = () => { if (tagNote.value.trim() || (menu?.item && !isOwn(menu.item.type))) saveTag(); else closeMenu(); };
+  const leaveMenu = () => { if (menu?.made) saveTyped(); else closeMenu(); };
   core.TYPES.forEach((type, index) => {
-    const label = element('label'), radio = element('input'); radio.type = 'radio'; radio.name = 'mistakeType'; radio.value = type; label.title = 'Press ' + (index + 1); label.append(radio, element('span', type));
-    // Picking with the mouse moves straight on to the note; Enter then saves.
-    label.addEventListener('click', event => { if (event.detail) setTimeout(() => $('mistakeNote').focus(), 0); });
-    $('mistakeTypes').appendChild(label);
+    const node = button(undefined, () => saveTag(type), 'tag-type'), number = element('kbd', String(index + 1)); number.setAttribute('aria-hidden', 'true'); node.append(element('span', type), number); $('tagTypes').appendChild(node);
   });
-  $('mistakeForm').addEventListener('keydown', event => {
-    if (event.key === 'Escape') { event.stopPropagation(); closeTag(); return; }
-    if (event.target.type === 'radio' && /^[1-8]$/.test(event.key)) { event.preventDefault(); event.stopPropagation(); typeInputs()[event.key - 1].checked = true; $('mistakeNote').focus(); return; }
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.target.type !== 'submit' && event.target.id !== 'cancelMistake') { event.preventDefault(); $('mistakeForm').requestSubmit(); }
+  // The box can be dragged by any part of it, and a tag by its marker or its words.
+  // A few pixels of slack keep an ordinary click a click.
+  const dragging = (node, start, move, end) => {
+    node.addEventListener('pointerdown', event => {
+      dragged = false; if (event.button !== 0 || held) return;
+      const from = start(event); if (from) held = { id: event.pointerId, x: event.clientX, y: event.clientY, from, node, move, end };
+    });
+    // Only the click that ends a drag is dropped. Enter also arrives as a click, with no detail.
+    node.addEventListener('click', event => { if (dragged && event.detail) { event.preventDefault(); event.stopPropagation(); } }, true);
+    // After a finger drag, browsers can skip the click of the next tap, so a tap counts when the finger lifts.
+    node.addEventListener('touchend', event => {
+      const target = event.target.closest('button'), { clientX, clientY } = event.changedTouches[0];
+      if (dragged || !target || !event.cancelable || event.touches.length || document.elementFromPoint(clientX, clientY)?.closest('button') !== target) return;
+      event.preventDefault(); target.click();
+    });
+  };
+  // Followed across the whole page: a quick flick leaves a small marker before its first move arrives.
+  document.addEventListener('pointermove', event => {
+    if (held?.id !== event.pointerId) return; const dx = event.clientX - held.x, dy = event.clientY - held.y;
+    if (!dragged) { if (Math.hypot(dx, dy) < 5) return; dragged = true; held.node.setPointerCapture(event.pointerId); held.node.classList.add('is-held'); }
+    held.move(held.from, dx, dy);
   });
-  $('mistakeForm').addEventListener('submit', event => {
-    event.preventDefault(); if (!current || !loaded) return;
-    const value = readTime($('mistakeTime')), type = typeInputs().find(node => node.checked)?.value; if (value === null) return;
-    if (!type) { message('Pick the type of mistake.'); typeInputs()[0].focus(); return; }
-    if (current.mistakes.length >= 5000) { message('Tag limit reached. Export this review first.'); return; }
-    current.mistakes.push({ id: uid(), time: value, type, note: $('mistakeNote').value.trim() });
-    if (save()) message('Mistake tagged at ' + core.stamp(value) + '.'); closeTag(); analytics('mistake_tag_added', { mistake_type: type.toLowerCase().replaceAll(' ', '_') });
+  ['pointerup', 'pointercancel'].forEach(name => document.addEventListener(name, event => {
+    if (held?.id !== event.pointerId) return; const { from, node, end } = held; held = null; node.classList.remove('is-held'); if (dragged) end(from);
+  }));
+  // The open box and its marker are one thing: dragging either moves both.
+  const pinOf = item => item ? $('tagPins').querySelector('[data-id="' + item.id + '"]') : $('tagPins').querySelector('.pin:not([data-id])');
+  const grabTag = (node, item) => {
+    const rect = tagMenu.getBoundingClientRect(), box = menu && item?.id === menu.item?.id ? [rect.left, rect.top] : null, spot = item ? (item.x === undefined ? null : [item.x, item.y]) : menu?.spot || null;
+    if (!menu) holdVideo(); return { node, item, box, spot, now: null };
+  };
+  const moveTag = (held, dx, dy) => {
+    if (held.spot) {
+      const { width, height } = $('screen').getBoundingClientRect(), shift = (value, share) => Math.round(Math.min(10000, Math.max(0, value + share * 10000)));
+      held.now = [shift(held.spot[0], dx / width), shift(held.spot[1], dy / height)]; if (held.node) placePin(held.node, ...held.now);
+    }
+    if (held.box && menu) { menu.put = [held.box[0] + dx, held.box[1] + dy]; if (held.now) menu.spot = held.now; placeMenu(); }
+  };
+  const dropTag = ({ item, now }) => {
+    if (item && now) {
+      (menu?.made ? amendTag : changeTag)(item, { x: now[0], y: now[1] }); if (menu?.item?.id === item.id) menu.item = current.mistakes.find(other => other.id === item.id);
+      if (save()) message('Tag moved.');
+    }
+    if (!menu) carryOn();
+  };
+  dragging(tagMenu, event => event.target === tagNote || !menu ? null : grabTag(pinOf(menu.item), menu.item), moveTag, dropTag);
+  dragging($('tagPins'), event => { const node = event.target.closest('.pin'); return node && grabTag(node, current.mistakes.find(other => other.id === node.dataset.id) || null); }, moveTag, dropTag);
+  tagMenu.querySelector('.tag-menu__head').addEventListener('mousedown', event => event.preventDefault());
+  tagNote.addEventListener('input', syncMenu);
+  $('tagNoteForm').addEventListener('submit', event => { event.preventDefault(); if (!$('tagSave').disabled) saveTyped(); });
+  $('tagDelete').addEventListener('click', () => { const item = menu?.item; closeMenu(); if (item) removeTag(item); });
+  tagMenu.addEventListener('keydown', event => {
+    // The video's own keys rest while the menu is open.
+    event.stopPropagation(); const { key } = event;
+    if (key === 'Escape') { event.preventDefault(); leaveMenu(); return; }
+    if (key === 'Tab') {
+      const stops = [...tagMenu.querySelectorAll('button, input')].filter(node => !node.disabled && !node.hidden), last = event.shiftKey ? stops[0] : stops.at(-1);
+      if (document.activeElement === last || (event.shiftKey && document.activeElement === tagMenu)) { event.preventDefault(); (event.shiftKey ? stops.at(-1) : stops[0]).focus(); }
+      return;
+    }
+    if (event.target === tagNote || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+    if (/^[1-8]$/.test(key)) { event.preventDefault(); saveTag(core.TYPES[key - 1]); return; }
+    // Typing goes straight into the note.
+    if (key.length === 1 && key !== ' ') tagNote.focus();
+  });
+  studio.addEventListener('pointerdown', event => {
+    swallow = false;
+    if (!menu || tagMenu.contains(event.target) || event.target.closest('.pin') || (event.button === 2 && $('screen').contains(event.target))) return;
+    // Clicking away closes the menu and nothing else. A quick second click is only a double-click.
+    swallow = event.target === local; if (performance.now() - menu.at > 350) saveTyped();
+  }, true);
+  $('screen').addEventListener('pointermove', event => { mouseAt = event.pointerType === 'touch' ? null : { clientX: event.clientX, clientY: event.clientY }; });
+  $('screen').addEventListener('pointerleave', () => { mouseAt = null; });
+  $('screen').addEventListener('contextmenu', event => {
+    if (!loaded || !$('hudPreview').hidden || typing(event.target)) return;
+    event.preventDefault(); if (event.buttons & 1) return;
+    const id = event.target.closest('.pin')?.dataset.id, item = id && current.mistakes.find(other => other.id === id);
+    openMenu(item ? { item } : { spot: spotAt(event) });
+  });
+  const openTag = () => openMenu({ spot: mouseAt && spotAt(mouseAt) });
+  // From the toolbar: the video stops at once, then a click on it says where. A key press has no spot to give.
+  $('tagMistake').addEventListener('click', event => {
+    if (!event.detail) { openMenu(); return; }
+    if (tool === 'tag') { setTool('pointer'); return; }
+    setTool('tag'); holdVideo();
   });
 
   /* ---------- saving out ---------- */
@@ -489,7 +658,7 @@
     if (!loaded) return;
     try {
       const canvas = element('canvas'), ctx = canvas.getContext('2d'); canvas.width = local.videoWidth; canvas.height = local.videoHeight;
-      ctx.drawImage(local, 0, 0, canvas.width, canvas.height); layer.frame(ctx, canvas.width, canvas.height);
+      ctx.drawImage(local, 0, 0, canvas.width, canvas.height); layer.frame(ctx, canvas.width, canvas.height, shownTags().map(item => { const text = item.type + (item.note ? ': ' + flat(item.note) : ''); return { x: item.x, y: item.y, text: text.length > 70 ? text.slice(0, 67) + '...' : text }; }));
       const at = core.stamp(local.currentTime).replaceAll(':', '-');
       canvas.toBlob(blob => { if (!blob) { message('This frame could not be saved.'); return; } downloadBlob(blob, 'kixot-frame-' + at + '.png'); message('Frame saved.'); }, 'image/png');
     } catch { message('This frame could not be saved.'); }
@@ -507,7 +676,7 @@
   each('[data-tool]', node => node.addEventListener('click', () => setTool(node.dataset.tool)));
   each('[data-panel]', node => node.addEventListener('click', () => setPanel(panel === node.dataset.panel ? null : node.dataset.panel)));
   const clicks = {
-    closeStudio, tagMistake: openTag, cancelMistake: closeTag, playToggle: togglePlay, back5: () => skip(-5), next5: () => skip(5), frameBack: () => stepFrame(-1), frameNext: () => stepFrame(1),
+    closeStudio, tagClose: leaveMenu, playToggle: togglePlay, back5: () => skip(-5), next5: () => skip(5), frameBack: () => stepFrame(-1), frameNext: () => stepFrame(1),
     prevRound: () => jumpRound(-1), nextRound: () => jumpRound(1), muteToggle: toggleMute, fullToggle: toggleFull, inkUndo: () => travel(past, future), inkRedo: () => travel(future, past), inkSave: saveFrame, saveFrame,
     inkClear: removeShown, inkRemove: removeShown,
     cancelRoundAnalysis: () => {
@@ -524,7 +693,7 @@
     try { await navigator.clipboard.writeText(text); message('Notes copied.'); window.KixotAnalytics?.track('review_exported', { video_source: source }); }
     catch { $('manualShare').hidden = false; $('shareText').value = text; $('shareText').focus(); $('shareText').select(); message('Select and copy your notes.'); }
   });
-  seekBar.addEventListener('input', () => { if (loaded) { layer.jumped(); local.currentTime = Number(seekBar.value); sync(); } });
+  seekBar.addEventListener('input', () => { if (loaded) { jumped(); local.currentTime = Number(seekBar.value); sync(); } });
   $('volume').addEventListener('input', () => { prefs.volume = Number($('volume').value); prefs.muted = false; applySound(); });
   $('volume').addEventListener('change', savePrefs);
   $('speed').addEventListener('change', () => { local.playbackRate = Number($('speed').value); $('speed').blur(); });

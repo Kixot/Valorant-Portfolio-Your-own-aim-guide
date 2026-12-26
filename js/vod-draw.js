@@ -43,6 +43,16 @@
     }
     ctx.restore();
   };
+  // Tags in a saved picture look the way they do on the video.
+  const paintLabel = (ctx, label, w, h) => {
+    const x = label.x / UNIT * w, y = label.y / UNIT * h, r = Math.max(6, w * .0055), size = Math.max(12, w * .0115), gap = r * 2.6;
+    ctx.save(); ctx.font = '700 ' + size + 'px Consolas, "Courier New", monospace'; ctx.textBaseline = 'middle';
+    const width = ctx.measureText(label.text).width + size * 1.2, left = x + gap + width > w ? Math.max(0, x - gap - width) : x + gap, top = clamp(y - size, 0, h - size * 2);
+    ctx.fillStyle = 'rgba(0,0,0,.82)'; ctx.fillRect(left, top, width, size * 2); ctx.fillStyle = '#fff'; ctx.fillText(label.text, left + size * .6, top + size);
+    ctx.translate(x, y); ctx.rotate(Math.PI / 4);
+    ctx.lineWidth = r; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.strokeRect(-r, -r, r * 2, r * 2); ctx.lineWidth = r * .4; ctx.strokeStyle = '#fff'; ctx.strokeRect(-r, -r, r * 2, r * 2);
+    ctx.restore();
+  };
   const toSegment = (px, py, ax, ay, bx, by) => {
     const dx = bx - ax, dy = by - ay, length = dx * dx + dy * dy, k = length ? clamp(((px - ax) * dx + (py - ay) * dy) / length, 0, 1) : 0;
     return Math.hypot(px - ax - dx * k, py - ay - dy * k);
@@ -190,7 +200,7 @@
       // A jump shows only what was drawn on that exact frame.
       jumped() { kept = from = null; },
       reset() { closeEditor(false); kept = from = null; drop(); },
-      frame(target, w, h) { paint(target, w, h, true); }
+      frame(target, w, h, labels = []) { paint(target, w, h, true); labels.forEach(label => paintLabel(target, label, w, h)); }
     });
   };
   window.KixotVodDraw = Object.freeze({ create, groups });

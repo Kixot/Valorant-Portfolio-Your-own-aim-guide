@@ -46,3 +46,9 @@ test('legacy interval metadata is ignored without losing custom points', () => {
   original.rounds.push({ id: 'saved', time: 71.5, label: 'My point' });
   assert.equal(core.validateReview(original).rounds[0].time, 71.5);
 });
+
+test('mistakes keep their spot on the video, and older ones need none', () => {
+  const data = review(); data.mistakes.push({ id: 'old', time: 4, type: 'Bad peek', note: '' }, { id: 'new', time: 8, type: 'Lost trade', note: '', x: 0, y: 10000 });
+  assert.deepEqual(core.validateReview(data).mistakes, data.mistakes);
+  for (const spot of [{ x: 5 }, { x: -1, y: 5 }, { x: 5, y: 10001 }, { x: 1.5, y: 5 }, { x: '5', y: 5 }]) assert.throws(() => core.validateReview({ ...data, mistakes: [{ ...data.mistakes[0], ...spot }] }));
+});

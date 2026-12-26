@@ -125,18 +125,28 @@ li:hover > .row .row__tools, .row__tools:focus-within { opacity: 1; }
 .hud-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .hud-fields label { display: grid; gap: 5px; }
 
-.tag-form { display: grid; gap: 12px; margin: 0 -16px 8px; padding: 14px 16px 16px; background: #0d0d0d; border-block: 1px solid var(--line); }
-.studio .tag-form__time { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #fff; }
-.studio .tag-form__time input { width: 84px; padding: 6px 8px; }
-.tag-types { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.tag-types label { position: relative; display: flex; align-items: center; min-height: 40px; padding: 6px 9px; line-height: 1.3; color: #e8e8e8; border: 1px solid #3b3b3b; cursor: pointer; }
-.tag-types input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.tag-types label:hover { border-color: #fff; }
-.tag-types label:has(:checked) { color: #000; background: #fff; border-color: #fff; }
-.tag-types label:has(:focus-visible) { outline: 1px solid #fff; outline-offset: 2px; }
-/* Save stays in view however short the panel is. */
-.tag-form__actions { position: sticky; bottom: 0; display: flex; gap: 8px; margin: -4px 0 -16px; padding: 8px 0 16px; background: #0d0d0d; }
-.tag-form__actions .panel-btn--solid { flex: 1; }
+/* The tag menu opens on the video, next to the spot. */
+.tag-menu { position: absolute; z-index: 5; width: 316px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow: hidden auto; background: #000; border: 1px solid #8a8a8a; }
+.tag-menu[hidden] { display: none; }
+.studio .tag-menu:focus-visible { outline: none; }
+.tag-menu.is-held, .tag-menu.is-held * { cursor: grabbing; }
+.tag-menu__head { cursor: grab; touch-action: none; user-select: none; display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 4px 0 12px; }
+.tag-menu__head .ico { width: 16px; height: 16px; }
+.tag-menu__head b { flex: 1; min-width: 0; padding-left: 5px; font-size: 13px; font-weight: 400; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tag-menu__head button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; color: #cfcfcf; background: none; border: 0; cursor: pointer; }
+.tag-menu__head button[hidden] { display: none; }
+.tag-menu__head button:hover { color: #000; background: #fff; }
+.tag-menu__types { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: #2c2c2c; border-block: 1px solid #2c2c2c; }
+.tag-type { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 42px; padding: 6px 10px 6px 12px; line-height: 1.3; text-align: left; color: #fff; background: #000; border: 0; cursor: pointer; }
+.tag-type kbd { font: inherit; font-size: 11px; opacity: .55; }
+@media (hover: hover) { .tag-type:hover { color: #000; background: #fff; } }
+.tag-type:active, .tag-type[aria-pressed="true"] { color: #000; background: #fff; }
+.studio .tag-type:focus-visible { outline-offset: -4px; }
+.tag-type[aria-pressed="true"]:focus-visible { outline-color: #000; }
+.tag-menu__note { display: flex; gap: 6px; padding: 8px; }
+.tag-menu__note input { flex: 1; }
+.tag-menu__note .panel-btn { min-height: 36px; }
+@media (hover: none) { .tag-type kbd { display: none; } .tag-type { min-height: 44px; } }
 
 .count-list { display: grid; gap: 12px; margin-bottom: 20px; }
 .count-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; font-size: 12px; }
@@ -149,6 +159,7 @@ li:hover > .row .row__tools, .row__tools:focus-within { opacity: 1; }
 .keys { flex: none; padding: 0 16px; border-top: 1px solid var(--line); }
 .keys summary { padding: 11px 0; }
 .keys dl { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 10px; padding-bottom: 14px; font-size: 12px; }
+.keys__wide { grid-column: 1 / -1; }
 .keys dl div { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .keys dt { min-width: 24px; padding: 2px 6px; text-align: center; font-size: 11px; line-height: 14px; color: #fff; border: 1px solid #4a4a4a; }
 .keys dd { color: #b9b9b9; }
@@ -160,8 +171,24 @@ li:hover > .row .row__tools, .row__tools:focus-within { opacity: 1; }
 .screen video { object-fit: fill; cursor: pointer; }
 .screen__ink { pointer-events: none; }
 /* The browser draws these itself, so they keep up with the hand. White with a black edge. */
-.screen__ink.is-drawing { pointer-events: auto; touch-action: none; cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='25' height='25' fill='none'%3E%3Cpath stroke='%23000' stroke-width='5' d='M12.5 1v23M1 12.5h23'/%3E%3Cpath stroke='%23fff' stroke-width='2' d='M12.5 2.5v20M2.5 12.5h20'/%3E%3C/svg%3E") 12 12, crosshair; }
+.screen__ink.is-drawing { pointer-events: auto; touch-action: none; }
+.screen__ink.is-drawing, .studio.is-tagging .screen video { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='25' height='25' fill='none'%3E%3Cpath stroke='%23000' stroke-width='5' d='M12.5 1v23M1 12.5h23'/%3E%3Cpath stroke='%23fff' stroke-width='2' d='M12.5 2.5v20M2.5 12.5h20'/%3E%3C/svg%3E") 12 12, crosshair; }
 .screen__ink.is-erasing { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='25' height='25' fill='none'%3E%3Ccircle cx='12.5' cy='12.5' r='10' stroke='%23000' stroke-width='4'/%3E%3Ccircle cx='12.5' cy='12.5' r='10' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E") 12 12, crosshair; }
+/* A tag sits on its spot: a diamond, like its mark on the play bar, with what went wrong. */
+.screen__pins { position: absolute; inset: 0; pointer-events: none; }
+.pin { position: absolute; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; margin: -16px 0 0 -16px; padding: 0; background: none; border: 0; cursor: grab; touch-action: none; user-select: none; pointer-events: auto; }
+.is-held .pin { cursor: grabbing; }
+.is-inking .pin, .is-tagging .pin { pointer-events: none; }
+.pin.is-open span { display: none; }
+.pin i { width: 13px; height: 13px; background: rgba(0, 0, 0, .4); border: 2px solid #fff; outline: 2px solid rgba(0, 0, 0, .8); transform: rotate(45deg); }
+.pin span { position: absolute; left: 100%; top: 50%; width: max-content; max-width: min(240px, 42vw); padding: 6px 10px; font-size: 13px; line-height: 1.4; text-align: left; overflow-wrap: anywhere; color: #fff; background: rgba(0, 0, 0, .84); border: 1px solid rgba(255, 255, 255, .4); transform: translateY(-50%); }
+.pin small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; font-size: 12px; color: #cfcfcf; }
+.pin.is-left span { left: auto; right: 100%; }
+.pin.is-high span { top: 0; transform: none; }
+.pin.is-low span { top: auto; bottom: 0; transform: none; }
+@media (hover: hover) { .pin:hover span { color: #000; background: #fff; } .pin:hover small { color: #333; } }
+.screen__hint { position: absolute; z-index: 2; top: 12px; left: 50%; padding: 8px 14px; font-size: 13px; white-space: nowrap; color: #fff; background: rgba(0, 0, 0, .84); border: 1px solid rgba(255, 255, 255, .4); transform: translateX(-50%); pointer-events: none; }
+.screen__hint[hidden] { display: none; }
 .screen__hud { position: absolute; top: 0; left: 0; width: 100%; height: 18%; border-bottom: 1px dashed #fff; touch-action: none; cursor: crosshair; }
 .screen__empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 20px; text-align: center; font-size: 14px; color: #b9b9b9; overflow-wrap: anywhere; }
 .screen__empty .panel-btn { min-height: 42px; padding-inline: 20px; }
@@ -221,9 +248,9 @@ li:hover > .row .row__tools, .row__tools:focus-within { opacity: 1; }
   .is-full .studio__panel { top: 48px; bottom: 0; left: var(--rail); width: var(--panel); }
   .is-full .studio__bar { right: 0; bottom: 0; left: var(--rail); }
   .is-full.has-panel .studio__bar { left: calc(var(--rail) + var(--panel)); }
-  .is-full .screen__remove { top: 58px; }
-  .is-full.is-away > :not(.studio__stage) { opacity: 0; pointer-events: none; }
-  .is-full.is-away .screen video { cursor: none; }
+  .is-full .screen__remove, .is-full .screen__hint { top: 58px; }
+  .is-full.is-away > :not(.studio__stage, .tag-menu) { opacity: 0; pointer-events: none; }
+  .is-full.is-away:not(.is-tagging) .screen video { cursor: none; }
 }
 
 /* Upright phones and tablets: video on top, tools under it, the panel takes the rest. */
@@ -263,9 +290,4 @@ li:hover > .row .row__tools, .row__tools:focus-within { opacity: 1; }
   .ink-set { padding-inline: 4px; gap: 0; }
   .ink-btn { width: 30px; height: 36px; }
   .panel__head { min-height: 42px; }
-  /* While tagging, the form gets the room the tools were using. */
-  .studio:has(#mistakeForm:not([hidden])) .studio__rail { display: none; }
-  .tag-form { gap: 8px; padding-top: 10px; }
-  .tag-types { gap: 5px; }
-  .tag-types label { min-height: 36px; }
 }
