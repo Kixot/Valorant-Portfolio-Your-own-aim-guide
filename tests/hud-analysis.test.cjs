@@ -55,6 +55,16 @@ test('two maps in one recording are numbered apart', async () => {
   assert.deepEqual(found.map(item => item.map), [...one.rounds.map(() => 1), ...two.rounds.map(() => 2)]);
   agrees(found.filter(item => item.map === 1), one.rounds); agrees(found.filter(item => item.map === 2).map(item => ({ ...item, start: item.start - gap })), two.rounds);
 });
+// A real map stops when somebody wins, and its final score stays up for a few seconds.
+const wonMap = seed => { const match = makeMatch({ count: 26, seed }), won = match.rounds.findIndex(item => Math.max(item.left, item.right) >= 13), rounds = match.rounds.slice(0, won < 0 ? 24 : won), over = rounds.at(-1).end + 7; return { rounds, at: time => time < over ? match.at(time) : null, duration: over + 15 }; };
+test('every map starts again at round 1, also when its first rounds cannot be read', async () => {
+  for (const [seed, skip] of [[5, 0], [17, 0], [33, 2], [71, 4]]) {
+    const one = wonMap(seed), two = wonMap(seed + 100), begins = one.duration + 150, shift = begins - two.rounds[skip].buyFrom;
+    const found = await hud.detect({ duration: shift + two.duration, read: async time => time < one.duration ? one.at(time) : time < begins ? null : two.at(time - shift) }), first = found.filter(item => item.map === 1);
+    assert.deepEqual(found.map(item => item.map + '-' + item.round), [...one.rounds.map(item => '1-' + item.round), ...two.rounds.slice(skip).map(item => '2-' + item.round)]);
+    assert.ok(Math.abs(first.at(-1).end - one.rounds.at(-1).end) < 8, 'the last round of the first map ends at ' + first.at(-1).end + ', not ' + one.rounds.at(-1).end);
+  }
+});
 test('a recording that opens or stops inside a round keeps that round', async () => {
   const match = makeMatch({ count: 4, seed: 21, from: [3, 2] }), skip = match.rounds[0].start + 12, stop = match.rounds[3].start + 25;
   const found = await hud.detect({ duration: stop - skip, read: async time => match.at(time + skip) });

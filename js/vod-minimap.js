@@ -1,0 +1,440 @@
+(function (scope) {
+  'use strict';
+  // Reads who and what is on the minimap in one frame of a recording. Everything is worked out on this device from
+  // colours and shapes. My team is always teal and I am always white. Opponents are red, purple or yellow, whichever
+  // the player picked for enemies in the game (both colour-blind yellows are read as yellow).
+  // Positions come out in 1/10000 of the square around the minimap, the same units the board uses.
+  const SIZE = 400, UNIT = 10000, EDGE = 191 / 200;
+  // Where the minimap can sit, as shares of the picture. It hangs in the top left corner and players can resize it.
+  // A 4:3 game stretched to a wide picture makes it wider too.
+  const places = (width, height) => {
+    const shape = width / height, stretch = shape > 1.5 ? [1, shape / (4 / 3)] : [1], list = [];
+    for (const size of [1, .92, 1.1, .84, 1.2, .76]) for (const wide of stretch) list.push({ size, wide, shape, x: (.0145 + .177 * size) * wide / shape, y: .033 + .177 * size, w: .1852 * size * wide / shape, h: .1852 * size });
+    return list;
+  };
+  const TURNS = 32, turn = r => Array.from({ length: TURNS }, (_, i) => [Math.round(Math.cos(i / TURNS * Math.PI * 2) * r), Math.round(Math.sin(i / TURNS * Math.PI * 2) * r)]);
+  const disc = r => { const list = []; for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r) list.push([x, y]); return list; };
+  const RING = [7, 8].map(turn), RIM = [5, 6].flatMap(turn), NEAR = [10, 11].flatMap(turn), LIP = [9, 10].flatMap(turn), FAR = turn(13), CORE = disc(4), BODY = disc(8), STEPS = [7, 9, 10, 11, 12, 14].map(turn);
+  const TEAL = 1, WHITE = 2, RED = 3, YELLOW = 4, PURPLE = 5, BLACK = 6, SMOKE = 7, FLOOR = 8, SITE = 9;
+  const kind = (r, g, b) => {
+    const high = Math.max(r, g, b), low = Math.min(r, g, b), spread = high - low;
+    if (low > 204) return WHITE;
+    if (spread > 44 && high > 118 && spread / high > .27) {
+      const hue = (high === r ? (g - b) / spread + (g < b ? 6 : 0) : high === g ? (b - r) / spread + 2 : (r - g) / spread + 4) * 60;
+      if (hue >= 155 && hue <= 188) return TEAL;
+      if (spread / high < .4) return 0;
+      if (hue >= 36 && hue <= 68) return high > 128 ? YELLOW : 0;
+      if (hue <= 16 || hue >= 338) return high > 145 ? RED : 0;
+      if (hue >= 268 && hue <= 318) return high > 130 ? PURPLE : 0;
+    }
+    if (spread < 16 && ((high > 104 && high < 134) || (high > 158 && high < 212))) return FLOOR; // one flat grey, lighter where someone looks
+    if (r > 120 && g > 115 && r - b > 20 && Math.abs(r - g) < 16) return SITE;
+    if (high < 50 || (high < 80 && r === high && g < 26 && b < 26)) return BLACK;
+    if (spread < 14 && high < 92) return SMOKE;
+    return 0;
+  };
+  const read = data => {
+    const map = new Uint8Array(SIZE * SIZE), light = new Uint8Array(SIZE * SIZE), limit = (SIZE / 2 * EDGE - 5) ** 2, on = {};
+    for (let i = 0; i < map.length; i++) { const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2], v = map[i] = kind(r, g, b); light[i] = (r * 3 + g * 6 + b) / 10; if (v && v <= PURPLE) (on[v] ||= []).push(i); }
+    const at = (x, y) => x < 0 || y < 0 || x >= SIZE || y >= SIZE ? 0 : map[y * SIZE + x], inside = (x, y) => x > 15 && y > 15 && x < SIZE - 16 && y < SIZE - 16 && (x - SIZE / 2) ** 2 + (y - SIZE / 2) ** 2 < limit;
+    const share = (list, x, y, a, b) => { let n = 0; for (const [dx, dy] of list) { const v = at(x + dx, y + dy); if (v === a || v === b) n++; } return n / list.length; };
+    const around = (x, y, what) => { let n = 0; for (let i = 0; i < TURNS; i++) if (RING.some(list => at(x + list[i][0], y + list[i][1]) === what)) n++; return n / TURNS; };
+    const sectors = (x, y, what) => { let n = 0; for (let side = 0; side < 8; side++) if ([0, 1, 2, 3].some(step => RING.some(list => { const [dx, dy] = list[side * 4 + step]; return at(x + dx, y + dy) === what; }))) n++; return n; };
+    const ground = (list, x, y) => share(list, x, y, FLOOR, SITE);
+    // A face is never flat, so this tells a portrait from a plain dot or an empty circle.
+    const busy = (x, y) => { let sum = 0, square = 0; for (const [dx, dy] of CORE) { const v = light[(y + dy) * SIZE + x + dx]; sum += v; square += v * v; } return Math.sqrt(square / CORE.length - (sum / CORE.length) ** 2); };
+    // The best places first, each at least `apart` from the ones before it. Equal neighbours are averaged.
+    const peaks = (found, apart) => {
+      const list = []; found.sort((a, b) => b.score - a.score);
+      for (const item of found) { const near = list.find(other => Math.hypot(other.x - item.x, other.y - item.y) < apart); if (!near) list.push({ ...item, all: [item] }); else if (item.score > near.score - .04 && Math.hypot(near.x - item.x, near.y - item.y) < 3) near.all.push(item); }
+      return list.map(({ all, score }) => ({ score, x: all.reduce((sum, item) => sum + item.x, 0) / all.length, y: all.reduce((sum, item) => sum + item.y, 0) / all.length }));
+    };
+    // Every coloured pixel votes for the middles it could belong to, so only a few places need a proper look.
+    const ringed = (what, least, apart) => {
+      const votes = new Uint16Array(SIZE * SIZE), found = []; if ((on[what]?.length || 0) > 9000) return found;
+      for (const i of on[what] || []) { const px = i % SIZE, py = i / SIZE | 0; for (const list of RING) for (const [dx, dy] of list) { const x = px + dx, y = py + dy; if (x >= 0 && y >= 0 && x < SIZE && y < SIZE) votes[y * SIZE + x]++; } }
+      for (let i = 0; i < votes.length; i++) if (votes[i] >= 18) { const x = i % SIZE, y = i / SIZE | 0; if (!inside(x, y)) continue; const score = around(x, y, what); if (score >= least && share(CORE, x, y, what) < .4 && share(CORE, x, y, FLOOR, SITE) < .5 && ground(NEAR, x, y) >= .24 && share(NEAR, x, y, FLOOR) > .12 && sectors(x, y, what) >= 5 && busy(x, y) > 14) found.push({ x, y, score }); }
+      return peaks(found, apart).filter(({ x, y }) => y > 40 || x < 130); // the score bar
+    };
+    const scan = (test, apart) => { const found = []; for (let y = 16; y < SIZE - 16; y++) for (let x = 16; x < SIZE - 16; x++) if (inside(x, y)) { const score = test(x, y); if (score) found.push({ x, y, score }); } return peaks(found, apart); };
+    // Icons sit on a navy disc. Gaps in the floor are as dark, but brown or black.
+    const navy = (x, y) => { let sum = 0, n = 0; for (const [dx, dy] of RIM) if (at(x + dx, y + dy) === BLACK) { const p = ((y + dy) * SIZE + x + dx) * 4; sum += data[p + 2] - data[p]; n++; } return n > 0 && sum / n > 7; };
+    const badge = glyph => scan((x, y) => { if ((at(x, y - 6) === BLACK) + (at(x, y + 6) === BLACK) + (at(x - 6, y) === BLACK) + (at(x + 6, y) === BLACK) < 2) return 0; const rim = share(RIM, x, y, BLACK); const lip = share(LIP, x, y, BLACK); return rim >= (navy(x, y) ? .64 : lip < .3 ? .66 : 2) && share(CORE, x, y, glyph) > .16 && lip < .45 && ground(FAR, x, y) > .25 ? rim : 0; }, 10);
+    // Touching pixels of the same colours, as boxes.
+    const blobs = colours => {
+      const seen = new Uint8Array(SIZE * SIZE), list = [];
+      for (const what of colours) for (const start of on[what] || []) { if (seen[start]) continue; seen[start] = 1; const todo = [start], all = []; while (todo.length && all.length < 600) { const i = todo.pop(), x = i % SIZE, y = i / SIZE | 0; all.push(i); for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (at(x + dx, y + dy) === what && !seen[i + dy * SIZE + dx]) { seen[i + dy * SIZE + dx] = 1; todo.push(i + dy * SIZE + dx); } } const xs = all.map(i => i % SIZE), ys = all.map(i => i / SIZE | 0), x = Math.min(...xs), y = Math.min(...ys); list.push({ x, y, w: Math.max(...xs) - x + 1, h: Math.max(...ys) - y + 1, n: all.length, all }); }
+      return list;
+    };
+    // View cones and site letters are pale all through. A portrait is not, and mostly has a warm face in it.
+    const mine = () => ringed(WHITE, .55, 7).filter(({ x, y }) => y > 64 || x < 200).map(item => { const x = Math.round(item.x), y = Math.round(item.y); let pale = 0, warm = 0; for (const [dx, dy] of CORE) { const p = ((y + dy) * SIZE + x + dx) * 4; if (Math.min(data[p], data[p + 1], data[p + 2]) > 170) pale++; if (data[p] - data[p + 2] > 24) warm++; } return { ...item, pale: pale / CORE.length, warm: warm / CORE.length }; })
+      .filter(({ score, pale, warm }) => pale < .25 && (score >= .62 || warm > .4)).sort((a, b) => b.score + b.warm * .15 - a.score - a.warm * .15).slice(0, 1);
+    // The spike is a yellow or orange triangle around a dark ring. Doors are the same yellow, but plain bars.
+    const spikes = [];
+    const large = new Uint8Array(SIZE * SIZE); for (const { w, h, all } of blobs([YELLOW])) if (Math.max(w, h) > 22) for (const i of all) large[i] = 1;
+    for (const i of on[YELLOW] || []) { if (large[i]) continue; const x = i % SIZE, y = i / SIZE | 0; if (!inside(x, y)) continue; for (const [dx, dy] of CORE) { const cx = x + dx, cy = y + dy; if ((cx + cy) % 2 || spikes.some(item => item.x === cx && item.y === cy)) continue; const body = share(SEVEN, cx, cy, YELLOW), rim = share(OUTER, cx, cy, YELLOW); if (body < .3 || body > .8 || rim < .22) continue; let dark = 0; for (const [ax, ay] of HOOP) if (light[(cy + ay) * SIZE + cx + ax] < 118 && at(cx + ax, cy + ay) !== YELLOW) dark++; dark /= HOOP.length;
+      // Yellow has to be on most sides of it, which a door never is.
+      let sides = 0; for (let side = 0; side < 8; side++) if ([0, 1, 2, 3].some(step => OUTER.slice(side * 4 + step, side * 4 + step + 1).concat(OUTER.slice(32 + side * 4 + step, 33 + side * 4 + step)).some(([ax, ay]) => at(cx + ax, cy + ay) === YELLOW))) sides++;
+      // Its yellow is also deeper than a door's, with next to no blue in it.
+      let deep = 0; for (const [ax, ay] of SEVEN) { const p = ((cy + ay) * SIZE + cx + ax) * 4; if (data[p] > 120 && data[p + 1] > 80 && data[p + 2] < data[p] * .19) deep++; }
+      if (dark > .4 && sides >= 5 && deep >= 9 && ground(FAR, cx, cy) > .2) spikes.push({ x: cx, y: cy, score: dark + rim + deep / 100 }); } }
+    // It has a dark ring inside it. A door is yellow all through, and a circle around some utility runs on past both sides.
+    const isSpike = ({ x, y }) => {
+      const cx = Math.round(x), cy = Math.round(y), shade = (a, b) => { const p = ((cy + b) * SIZE + cx + a) * 4, r = data[p], g = data[p + 1], l = data[p + 2]; return r > 130 && g > 90 && l < r * .5 && r - g < 90 ? 1 : r * .3 + g * .6 + l * .1 < 105 ? 2 : 0; };
+      let dark = 0, n = 0, past = 0, full = 0; for (const [a, b] of [...SEVEN, ...OUTER]) if (shade(a, b) === 1) full++; if (full < (SEVEN.length + OUTER.length) * .3) return false; for (let b = -4; b <= 4; b++) for (let a = -4; a <= 4; a++) { const r = Math.hypot(a, b); if (r >= 1.6 && r <= 4.4) { n++; if (shade(a, b) === 2) dark++; } }
+      for (let i = 0; i < 12; i++) { const angle = i / 12 * Math.PI, far = side => [10, 12, 14].filter(r => [-.12, 0, .12].some(turn => shade(Math.round(Math.cos(angle + turn) * r * side), Math.round(Math.sin(angle + turn) * r * side)) === 1)).length; if (far(1) >= 2 && far(-1) >= 2) past++; } return dark / n > .1 && !past;
+    };
+    const bomb = peaks(spikes, 14).filter(isSpike).slice(0, 1);
+    // Someone who died leaves an X, with an arm in every corner. Red scenery fills everything around it.
+    const crossed = (cx, cy) => { const red = []; for (let b = -8; b <= 8; b++) for (let a = -8; a <= 8; a++) { const what = at(cx + a, cy + b), p = ((cy + b) * SIZE + cx + a) * 4; if (what === RED || what === YELLOW || what === PURPLE || (data[p] > 150 && data[p] - data[p + 2] > 50 && data[p] - data[p + 1] > 35)) red.push([a, b]); } if (red.length > 85) return true; const mx = red.reduce((sum, [a]) => sum + a, 0) / red.length, my = red.reduce((sum, [, b]) => sum + b, 0) / red.length, corner = [0, 0, 0, 0]; for (const [a, b] of red) if (Math.abs(a - mx) >= 1.5 && Math.abs(b - my) >= 1.5) corner[(a > mx ? 1 : 0) + (b > my ? 2 : 0)]++; return corner.every(n => n >= 3); };
+    // Where an opponent was last seen: a small question mark in their colour.
+    const marks = blobs([RED, YELLOW, PURPLE]).filter(({ x, y, w, h, n }) => inside(x + w / 2, y + h / 2) && w >= 3 && w <= 7 && h >= 4 && h <= 10 && h >= w && n / (w * h) < .72 && ground(NEAR, Math.round(x + w / 2), Math.round(y + h / 2)) > .6).filter(({ x, y, w, h }) => question(light, x + (w >> 1), y, h) && !crossed(x + (w >> 1), y + (h >> 1)));
+    return { team: ringed(TEAL, .48, 7), me: mine(), foes: peaks([RED, YELLOW, PURPLE].flatMap(what => ringed(what, .5, 7)), 7).filter(foe => !bomb.some(({ x, y }) => Math.hypot(x - foe.x, y - foe.y) < 8)), last: marks.map(({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2, score: 1 })), spike: bomb, smokes: scan(smoke, 14), gadgets: badge(WHITE), theirs: badge(RED) };
+    // A smoke is an even dark disc that meets the floor directly. Everything else that dark has a white outline.
+    function smoke(x, y) {
+      if (map[y * SIZE + x] !== SMOKE || at(x - 5, y) !== SMOKE && at(x + 5, y) !== SMOKE) return 0; const body = share(BODY, x, y, SMOKE, BLACK); if (body < .78) return 0;
+      let clean = 0, lined = 0; for (let i = 0; i < TURNS; i++) { const [near, ...rest] = STEPS.map(list => light[(y + list[i][1]) * SIZE + x + list[i][0]]), end = rest.pop(); if (near < 100 && end > 100) { if (Math.max(...rest) > end + 26) lined++; else clean++; } } clean /= TURNS; lined /= TURNS; if (clean < .25 || lined > .4) return 0;
+      // It is drawn as fine dots. Heavy compression can blur those, and then the edge has to be nearly perfect.
+      let dots = 0, n = 0; for (const [dx, dy] of SEVEN) if (at(x + dx, y + dy) === SMOKE && at(x + dx + 1, y + dy) === SMOKE) { const i = (y + dy) * SIZE + x + dx; n++; if (Math.abs(light[i] - light[i + 1]) > 2) dots++; } dots /= n || 1;
+      return clean > .7 && lined < .1 || clean > .54 && lined < .15 && dots > .3 || clean > .39 && lined < .14 && body > .86 && dots > .55 ? body + clean + dots : 0;
+    }
+  };
+  const DOT = disc(1), HOOP = turn(3), SEVEN = disc(6), OUTER = [5, 6].flatMap(turn);
+  // A hook on top, then a gap, then a dot below it.
+  const question = (light, x, y, h) => { const px = (dx, dy) => light[(y + dy) * SIZE + x + dx], base = (px(-6, 0) + px(6, 0) + px(-6, 6) + px(6, 6)) / 4, hot = (dx, dy) => Math.abs(px(dx, dy) - base) > 14; let top = 0; for (let dx = -3; dx <= 3; dx++) if (hot(dx, 0) || hot(dx, 1)) top++; return top >= 3 && h <= 10; };
+  // Everything found, ready for the board. `grab` gives the pixels of one place, scaled to SIZE by SIZE.
+  // The circle around it can be lost in a rough recording. `sure` is a second opinion on a place: does a real map show there?
+  const find = (grab, width, height, sure) => {
+    const order = places(width, height).map(place => { const data = grab(place); return { place, data, score: outline(data) }; }).sort((a, b) => b.score - a.score), best = order[0].score >= .24 ? order[0] : sure && order.slice(0, 5).find(item => sure(item.data));
+    if (!best) return null; const { place } = best, closer = grab({ ...place, w: place.w / CLOSER, h: place.h / CLOSER });
+    return { place, score: best.score, tokens: tokens(merge(read(best.data), read(closer))) };
+  };
+  // A second look, a little closer, finds icons the first one missed. Smokes and last seen marks have to be in both.
+  const CLOSER = 1.046, merge = (first, second) => {
+    const result = {}; for (const [name, list] of Object.entries(first)) {
+      const other = second[name].map(item => ({ ...item, x: SIZE / 2 + (item.x - SIZE / 2) / CLOSER, y: SIZE / 2 + (item.y - SIZE / 2) / CLOSER })), near = (a, all) => all.some(b => Math.hypot(a.x - b.x, a.y - b.y) < 8);
+      if (name === 'gadgets' || name === 'theirs') { result[name] = [...list, ...other].filter((item, i, all) => !all.slice(0, i).some(b => Math.hypot(item.x - b.x, item.y - b.y) < 15)); continue; } // a large icon can be read more than once
+      result[name] = name === 'smokes' || name === 'last' ? list.filter(item => near(item, other)) : name === 'me' || name === 'spike' ? (list.length ? list : other) : [...list, ...other.filter(item => !near(item, list))];
+    }
+    if (result.last.length > 3) result.last = []; return result; // that many at once is the scenery
+  };
+  // The minimap has a thin light circle around it. This is the share of that circle found exactly where it should be.
+  const outline = data => {
+    const light = (r, angle) => { const x = Math.round(SIZE / 2 + Math.cos(angle) * r), y = Math.round(SIZE / 2 + Math.sin(angle) * r), i = (Math.min(SIZE - 1, y) * SIZE + Math.min(SIZE - 1, x)) * 4; return data[i] * .3 + data[i + 1] * .6 + data[i + 2] * .1; };
+    let hits = 0, n = 0; for (let i = 0; i < 180; i++) { const angle = i / 90 * Math.PI, line = Math.max(light(190, angle), light(191, angle), light(192, angle)), beside = Math.max(light(186, angle), light(196, angle)); n++; if (line > beside + 3) hits++; } return hits / n;
+  };
+  const tokens = found => {
+    const spot = ({ x, y }) => ({ x: Math.round((x + .5) / SIZE * UNIT), y: Math.round((y + .5) / SIZE * UNIT) }), agent = side => item => ({ kind: 'agent', what: '', side, ...spot(item), from: spot(item) }), thing = (what, side) => item => ({ kind: 'utility', what, side, ...spot(item) });
+    // A last seen mark under a visible opponent is the same person.
+    const last = found.last.filter(mark => !found.foes.some(foe => Math.hypot(foe.x - mark.x, foe.y - mark.y) < 14));
+    return [...found.me.map(agent('me')), ...found.team.slice(0, found.me.length ? 4 : 5).map(agent('team')), ...found.foes.map(agent('foe')), ...last.map(mark => ({ kind: 'agent', what: '', side: 'foe', ...spot(mark) }))].filter((token, i, all) => token.side !== 'foe' || all.slice(0, i).filter(other => other.side === 'foe').length < 5)
+      .concat(found.smokes.slice(0, 12).map(thing('smoke', 'team')), found.gadgets.slice(0, 10).map(thing('gadget', 'team')), found.theirs.slice(0, 10).map(thing('gadget', 'foe')), found.spike.map(item => ({ kind: 'spike', ...spot(item) })));
+  };
+  // A clean plan of the map from that same picture: the floor is always one flat grey, so the scene behind it can go.
+  // Gives a value per pixel: 0 nothing, 1 floor, 2 site, 3 wall line, 4 small detail.
+  const trace = (data, size, spots = []) => {
+    const n = size * size, k = size / 400, kind = new Uint8Array(n), light = new Float32Array(n), sum = new Float64Array((size + 1) * (size + 1)), far = new Float32Array(n);
+    for (let y = 0; y < size; y++) for (let x = 0, row = 0; x < size; x++) { const i = y * size + x, p = i * 4; light[i] = data[p] * .3 + data[p + 1] * .6 + data[p + 2] * .1; far[i] = Math.hypot(x + .5 - size / 2, y + .5 - size / 2) / k; row += light[i]; sum[(y + 1) * (size + 1) + x + 1] = sum[y * (size + 1) + x + 1] + row; }
+    const reach = Math.round(4 * k), mean = (x, y) => { const a = Math.max(0, x - reach), b = Math.min(size, x + reach + 1), c = Math.max(0, y - reach), d = Math.min(size, y + reach + 1), w = size + 1; return (sum[d * w + b] - sum[c * w + b] - sum[d * w + a] + sum[c * w + a]) / ((b - a) * (d - c)); };
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const i = y * size + x, p = i * 4, r = data[p], g = data[p + 1], b = data[p + 2], l = light[i], spread = Math.max(r, g, b) - Math.min(r, g, b); if (far[i] > 187) continue;
+      if (l - mean(x, y) > 17 && spread < 60 && l > 125) kind[i] = 3; else if (spread <= 24 && l > 104 && l < 228) kind[i] = 1; else if (r - b > 13 && r - b < 80 && Math.abs(r - g) < 17 && l > 98 && l < 215) kind[i] = 2;
+    }
+    // Pieces of floor have one or two exact shades. The scene never does.
+    const part = new Int32Array(n), parts = [null], queue = new Int32Array(n);
+    for (let from = 0; from < n; from++) {
+      if (part[from] || (kind[from] !== 1 && kind[from] !== 2)) continue; const id = parts.length, shades = new Uint32Array(64); let head = 0, tail = 0, edge = 0, sites = 0; queue[tail++] = from; part[from] = id;
+      while (head < tail) { const i = queue[head++], x = i % size; shades[light[i] >> 2]++; if (far[i] > 183) edge++; if (kind[i] === 2) sites++; for (const j of [x ? i - 1 : -1, x < size - 1 ? i + 1 : -1, i - size, i + size]) if (j >= 0 && j < n && !part[j] && (kind[j] === 1 || kind[j] === 2) && Math.abs(light[j] - light[i]) < 9) { part[j] = id; queue[tail++] = j; } }
+      let first = 0, second = 0; for (let s = 1; s < 63; s++) { const all = shades[s - 1] + shades[s] + shades[s + 1]; if (all > first) { second = first; first = all; } else if (all > second) second = all; } parts.push({ size: tail / k / k, flat: first / tail, edge: edge / k, sites: sites / tail });
+    }
+    const good = parts.map(item => !!item && item.size > 14 && item.edge < 14 && item.flat > (item.size > 400 ? .5 : .62)), out = new Uint8Array(n); let floor = 0; for (let i = 0; i < n; i++) if (part[i] && good[part[i]]) { out[i] = kind[i]; floor++; }
+    return { out, kind, part, parts, floor: floor / n };
+  };
+  // The floor of the minimap is always this grey. In a noisy recording that is all there is to go by.
+  const GREY = 117, greys = (data, size) => { const out = new Uint8Array(size * size); for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { if (Math.hypot(x + .5 - size / 2, y + .5 - size / 2) > size * .4675) continue; const p = (y * size + x) * 4, r = data[p], g = data[p + 1], b = data[p + 2]; if (Math.max(r, g, b) - Math.min(r, g, b) <= 14 && Math.abs(r * .3 + g * .6 + b * .1 - GREY) <= 6) out[y * size + x] = 1; } return out; };
+  const locate = (data, size, plans) => match(trace(data, size).out, size, plans, data) || match(greys(data, size), size, plans, data);
+  // Which map it is, and how the minimap is turned, by laying that floor over the plan of every map.
+  const GRID = 128, ANGLES = 120, RINGS = 22;
+  const shapeOf = mask => {
+    let area = 0, cx = 0, cy = 0; for (let y = 0; y < GRID; y++) for (let x = 0; x < GRID; x++) if (mask[y * GRID + x]) { area++; cx += x; cy += y; } cx /= area || 1; cy /= area || 1; const unit = Math.sqrt(area || 1), polar = new Float32Array(ANGLES * RINGS); let total = 0;
+    for (let t = 0; t < ANGLES; t++) for (let r = 0; r < RINGS; r++) { const reach = (r + .5) / RINGS * 1.55 * unit, angle = t / ANGLES * Math.PI * 2, x = Math.round(cx + Math.cos(angle) * reach), y = Math.round(cy + Math.sin(angle) * reach), hit = x >= 0 && y >= 0 && x < GRID && y < GRID && mask[y * GRID + x] ? 1 : 0; polar[t * RINGS + r] = hit; total += hit * (r + .5); }
+    return { mask, area, cx, cy, polar, total };
+  };
+  // Pixels of a map's picture, GRID wide. Everything that is not see-through is floor.
+  const planOf = (id, data, large) => { const mask = new Uint8Array(GRID * GRID); for (let i = 0; i < mask.length; i++) mask[i] = data[i * 4 + 3] > 110 ? 1 : 0; return { id, walls: large ? lines(large) : null, ...shapeOf(mask) }; };
+  // The last fraction of a degree, at full size: the turn where the bright wall lines lie on the walls of the map.
+  const settle = (walls, bright, angle, zoom) => {
+    const mid = SIZE / 2, spots = []; for (let i = 0; i < bright.length; i++) if (bright[i] > 8) { const x = i % SIZE + .5 - mid, y = Math.floor(i / SIZE) + .5 - mid; if (Math.hypot(x, y) < SIZE * .45 && !(y < 64 - mid && x > 130 - mid)) spots.push(x, y, Math.min(60, bright[i])); }
+    const score = turn => { const c = Math.cos(turn) * zoom, s = Math.sin(turn) * zoom; let sum = 0; for (let i = 0; i < spots.length; i += 3) { const u = mid + spots[i] * c - spots[i + 1] * s - .5, v = mid + spots[i] * s + spots[i + 1] * c - .5, a = Math.floor(u), b = Math.floor(v); if (a < 0 || b < 0 || a > SIZE - 2 || b > SIZE - 2) continue; const p = u - a, q = v - b, at = b * SIZE + a; sum += spots[i + 2] * ((walls[at] * (1 - p) + walls[at + 1] * p) * (1 - q) + (walls[at + SIZE] * (1 - p) + walls[at + SIZE + 1] * p) * q); } return sum; };
+    let best = angle, top = score(angle); for (const by of [.003, .0008]) { const from = best; for (let i = -9; i <= 9; i++) { const next = score(from + i * by); if (next > top) { top = next; best = from + i * by; } } } return best;
+  };
+  // What is brighter than its surroundings: wall lines.
+  const lines = data => { const low = new Float32Array(SIZE * SIZE), sum = new Float64Array((SIZE + 1) * (SIZE + 1)), out = new Float32Array(SIZE * SIZE); for (let y = 0; y < SIZE; y++) for (let x = 0, row = 0; x < SIZE; x++) { const i = y * SIZE + x, a = data[i * 4 + 3] / 255; low[i] = Math.min(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]) * a + 40 * (1 - a); row += low[i]; sum[(y + 1) * (SIZE + 1) + x + 1] = sum[y * (SIZE + 1) + x + 1] + row; }
+    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) { const a = Math.max(0, x - 4), b = Math.min(SIZE, x + 5), c = Math.max(0, y - 4) * (SIZE + 1), d = Math.min(SIZE, y + 5) * (SIZE + 1); out[y * SIZE + x] = Math.max(0, low[y * SIZE + x] - (sum[d + b] - sum[c + b] - sum[d + a] + sum[c + a]) / ((b - a) * (d - c) / (SIZE + 1))); } return out; };
+  const match = (floor, size, plans, data) => {
+    const mask = new Uint8Array(GRID * GRID), step = size / GRID; for (let y = 0; y < GRID; y++) for (let x = 0; x < GRID; x++) { let hits = 0, n = 0; for (let v = Math.floor(y * step); v < Math.floor((y + 1) * step); v++) for (let u = Math.floor(x * step); u < Math.floor((x + 1) * step); u++) { n++; if (floor[v * size + u]) hits++; } mask[y * GRID + x] = hits * 2 >= n ? 1 : 0; }
+    const seen = shapeOf(mask); if (seen.area < 500) return null; const tries = [];
+    for (const plan of plans) { const scores = []; for (let turn = 0; turn < ANGLES; turn++) { let both = 0; for (let t = 0; t < ANGLES; t++) { const a = t * RINGS, b = ((t + turn) % ANGLES) * RINGS; for (let r = 0; r < RINGS; r++) both += seen.polar[a + r] * plan.polar[b + r] * (r + .5); } scores.push(both / (seen.total + plan.total - both)); } scores.map((score, turn) => ({ plan, turn, score })).filter(({ score, turn }) => score >= scores[(turn + 1) % ANGLES] && score >= scores[(turn + ANGLES - 1) % ANGLES]).sort((a, b) => b.score - a.score).slice(0, 3).forEach(item => tries.push(item)); }
+    // How much of the two floors is shared, with the frame laid onto the map.
+    const spots = []; for (let i = 0; i < mask.length; i++) if (mask[i]) spots.push(i % GRID, Math.floor(i / GRID));
+    const shared = (plan, { angle, scale, x, y }) => { const c = Math.cos(angle) * scale, s = Math.sin(angle) * scale; let hits = 0; for (let i = 0; i < spots.length; i += 2) { const dx = spots[i] - seen.cx, dy = spots[i + 1] - seen.cy, u = Math.round(x + dx * c - dy * s), v = Math.round(y + dx * s + dy * c); if (u >= 0 && v >= 0 && u < GRID && v < GRID && plan.mask[v * GRID + u]) hits++; } const mine = seen.area * scale * scale; hits *= scale * scale; return hits / (mine + plan.area - hits); };
+    const settled = tries.sort((a, b) => b.score - a.score).slice(0, 10).map(({ plan, turn }) => {
+      let at = { angle: turn / ANGLES * Math.PI * 2, scale: Math.sqrt(plan.area / seen.area), x: plan.cx, y: plan.cy }, best = shared(plan, at);
+      for (let size = 1; size > .06; size /= 2) for (let again = 0; again < 12; again++) { let better = false; for (const [key, by] of [['x', 2.5], ['y', 2.5], ['angle', .05], ['scale', .05]]) for (const sign of [1, -1]) { const next = { ...at, [key]: at[key] + sign * by * size }, score = shared(plan, next); if (score > best) { best = score; at = next; better = true; } } if (!better) break; }
+      return { id: plan.id, score: best, at };
+    }).sort((a, b) => b.score - a.score), [first] = settled, second = settled.find(item => item.id !== first?.id);
+    // The middle of the minimap is the middle of the map, at one zoom. Holding on to that makes the fit exact,
+    // and finds the map when most of it is covered.
+    const MID = GRID / 2 - .5, ZOOM = 1.158, held = angle => { const c = Math.cos(angle) * ZOOM, s = Math.sin(angle) * ZOOM, dx = seen.cx - MID, dy = seen.cy - MID; return { angle, scale: ZOOM, x: MID + dx * c - dy * s, y: MID + dx * s + dy * c }; };
+    const inside = (plan, at) => { const both = shared(plan, at), mine = seen.area * at.scale * at.scale; return both * (mine + plan.area) / (1 + both) / mine; }, finer = (plan, angle, score) => { let best = score(plan, held(angle)); for (let by = .026; by > .001; by /= 2) for (const sign of [1, -1]) { const next = score(plan, held(angle + sign * by)); if (next > best) { best = next; angle += sign * by; } } return { angle, score: best }; };
+    let pick = null; const clear = first && first.score >= .6 && !(second && first.score - second.score < .08);
+    if (clear) { const plan = plans.find(item => item.id === first.id), fine = finer(plan, first.at.angle, shared); pick = fine.score > first.score - .04 ? { ...first, score: fine.score, at: held(fine.angle) } : first; }
+    else {
+      const all = plans.map(plan => { let best = { score: 0, angle: 0 }; for (let turn = 0; turn < ANGLES; turn++) { const angle = turn / ANGLES * Math.PI * 2, score = inside(plan, held(angle)); if (score > best.score) best = { score, angle }; } return { id: plan.id, ...finer(plan, best.angle, inside) }; }).sort((a, b) => b.score - a.score);
+      if (all[0].score > (plans.length === 1 ? .8 : .9) && all[0].score - (all[1]?.score || 0) > .1) pick = { id: all[0].id, score: all[0].score, at: held(all[0].angle) };
+    }
+    if (!pick) return null; const home = plans.find(item => item.id === pick.id); if (home.walls && data && size === SIZE && Math.abs(pick.at.scale - ZOOM) < 1e-6) pick = { ...pick, at: held(settle(home.walls, lines(data), pick.at.angle, ZOOM)) }; const { angle, scale, x, y } = pick.at, c = Math.cos(angle) * scale, s = Math.sin(angle) * scale;
+    // From the minimap's units to the map picture's units.
+    const place = spot => { const dx = spot.x / UNIT * GRID - .5 - seen.cx, dy = spot.y / UNIT * GRID - .5 - seen.cy; return { x: Math.round((x + dx * c - dy * s + .5) / GRID * UNIT), y: Math.round((y + dx * s + dy * c + .5) / GRID * UNIT) }; };
+    // And back again.
+    const unplace = spot => { const size = c * c + s * s, u = spot.x / UNIT * GRID - .5 - x, v = spot.y / UNIT * GRID - .5 - y, dx = (u * c + v * s) / size, dy = (v * c - u * s) / size; return { x: (dx + seen.cx + .5) / GRID * UNIT, y: (dy + seen.cy + .5) / GRID * UNIT }; };
+    // Nobody stands off the floor, so a mark that lands well outside it was read wrong.
+    const onFloor = spot => { const u = Math.round(spot.x / UNIT * GRID - .5), v = Math.round(spot.y / UNIT * GRID - .5); for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) if (u + a >= 0 && v + b >= 0 && u + a < GRID && v + b < GRID && home.mask[(v + b) * GRID + u + a]) return true; return false; };
+    // How much of what is around a spot is floor.
+    const ground = (spot, reach) => { const u = Math.round(spot.x / UNIT * GRID - .5), v = Math.round(spot.y / UNIT * GRID - .5); let hits = 0, n = 0; for (let b = -reach; b <= reach; b++) for (let a = -reach; a <= reach; a++) if (Math.hypot(a, b) <= reach) { n++; if (home.mask[(v + b) * GRID + u + a]) hits++; } return hits / n; };
+    return { ...pick, place, unplace, onFloor, ground };
+  };
+
+  // Who an icon shows, by its face. Agents are given as small square pictures, FACE pixels wide.
+  const FACE = 16, HALF = 6, DISC = []; for (let y = -HALF; y <= HALF; y++) for (let x = -HALF; x <= HALF; x++) if (Math.hypot(x, y) <= HALF + .2) DISC.push([x, y]);
+  const look = pixel => { const out = new Float32Array(DISC.length * 3); DISC.forEach(([x, y], i) => pixel(x, y, out, i * 3)); for (let c = 0; c < 3; c++) { let mean = 0; for (let i = c; i < out.length; i += 3) mean += out[i]; mean /= DISC.length; for (let i = c; i < out.length; i += 3) out[i] -= mean; } let long = 0; for (const value of out) long += value * value; long = Math.sqrt(long) || 1; for (let i = 0; i < out.length; i++) out[i] /= long; return out; };
+  const faceOf = (id, data) => ({ id, look: look((x, y, out, i) => { const p = ((y + HALF + 1) * FACE + x + HALF + 2) * 4, a = data[p + 3] / 255; for (let c = 0; c < 3; c++) out[i + c] = data[p + c] * a + 60 * (1 - a); }) });
+  // One name per icon and one icon per name on a side. An unclear face stays without a name.
+  // `known` means these faces are everyone alive on that side, so the best fit is enough.
+  const who = (data, spots, faces, known = false) => {
+    const all = []; spots.forEach(({ x, y, foe }, spot) => {
+      const u = Math.round(x / UNIT * SIZE - .5), v = Math.round(y / UNIT * SIZE - .5), scores = faces.map(() => -1); if (u < 9 || v < 9 || u > SIZE - 10 || v > SIZE - 10) return;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const seen = look((a, b, out, i) => { const p = ((v + dy + b) * SIZE + u + dx + a) * 4; for (let c = 0; c < 3; c++) out[i + c] = data[p + c]; }); faces.forEach((face, k) => { let sum = 0; for (let i = 0; i < seen.length; i++) sum += seen[i] * face.look[i]; if (sum > scores[k]) scores[k] = sum; }); }
+      const order = scores.map((score, k) => ({ score, k })).sort((a, b) => b.score - a.score); if (known) { for (const { score, k } of order) if (score > .15) all.push({ spot, foe: !!foe, id: faces[k].id, score }); } else if (order[0].score >= .45 && order[0].score - order[1].score >= .03) all.push({ spot, foe: !!foe, id: faces[order[0].k].id, score: order[0].score });
+    });
+    const names = spots.map(() => ''), used = new Set(); for (const { spot, foe, id } of all.sort((a, b) => b.score - a.score)) if (!names[spot] && !used.has(foe + id)) { used.add(foe + id); names[spot] = id; } return names;
+  };
+
+  // Who is alive, from the portraits at the top of the screen. They sit in fixed places, and the ones on the right are mirrored.
+  const SQUAD = 5, HEAD = 20, SLOT = 28, slots = place => ['team', 'foe'].flatMap(side => Array.from({ length: SQUAD }, (_, i) => { const out = (.213 + .0611 * i) * place.wide / place.shape; return { side, x: .5 + (side === 'foe' ? out : -out), y: .0463, w: .02593 * place.wide / place.shape, h: .02593 }; }));
+  const headOf = (id, data) => { const list = []; for (let y = 0; y < HEAD; y++) for (let x = 0; x < HEAD; x++) { const p = (y * HEAD + x) * 4; if (data[p + 3] > 200) list.push([x, y, data[p], data[p + 1], data[p + 2]]); } return { id, list }; };
+  const alive = (data, heads, mirrored) => {
+    let best = { score: 0, id: '' }; for (const { id, list } of heads) for (let dy = 3; dy <= 5; dy++) for (let dx = 3; dx <= 5; dx++) {
+      const a = [0, 0, 0], b = [0, 0, 0], at = ([x, y]) => ((y + dy) * SLOT + (mirrored ? HEAD - 1 - x : x) + dx) * 4, n = list.length; for (const spot of list) { const p = at(spot); for (let c = 0; c < 3; c++) { a[c] += spot[c + 2] / n; b[c] += data[p + c] / n; } }
+      let ab = 0, aa = 1, bb = 1; for (const spot of list) { const p = at(spot); for (let c = 0; c < 3; c++) { const u = spot[c + 2] - a[c], v = data[p + c] - b[c]; ab += u * v; aa += u * u; bb += v * v; } } const score = ab / Math.sqrt(aa * bb); if (score > best.score) best = { score, id };
+    }
+    return best.score > .8 ? best.id : '';
+  };
+
+  // Finds each living teammate by their face, wherever a turquoise ring is. Only one icon has a white ring: mine.
+  const RINGED = []; for (let y = -9; y <= 9; y++) for (let x = -9; x <= 9; x++) { const r = Math.hypot(x, y); if (r >= 6.4 && r <= 9.2) RINGED.push([x, y, 1 << Math.floor((Math.atan2(y, x) / Math.PI + 1) * 5.999)]); }
+  const sides = bits => { let n = 0; for (; bits; bits &= bits - 1) n++; return n; }; // of the twelve parts of a ring, how many have colour
+  // The one white ring on the minimap is always me, whatever my face looks like under it.
+  const PALE = [], INNER = []; for (let y = -9; y <= 9; y++) for (let x = -9; x <= 9; x++) { const r = Math.hypot(x, y); if (r >= 6.6 && r <= 8.6) PALE.push([x, y, 1 << Math.floor((Math.atan2(y, x) / Math.PI + 1) * 7.999)]); if (r <= 5.2) INNER.push([x, y]); }
+  const self = (data, stands) => {
+    const pale = new Uint8Array(SIZE * SIZE), light = new Float32Array(SIZE * SIZE), found = []; for (let i = 0; i < pale.length; i++) { const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2]; pale[i] = Math.min(r, g, b) > 184 ? 1 : 0; light[i] = r * .3 + g * .6 + b * .1; }
+    for (let y = 12; y < SIZE - 12; y++) for (let x = 12; x < SIZE - 12; x++) {
+      if ((y < 62 && x > 130) || Math.hypot(x - SIZE / 2, y - SIZE / 2) > 188) continue; let w = 0, round = 0; for (const [a, b, part] of PALE) if (pale[(y + b) * SIZE + x + a]) { w++; round |= part; } w /= PALE.length; if (w < .45 || sides(round) < 13) continue;
+      let inside = 0, sum = 0, square = 0; for (const [a, b] of INNER) { const i = (y + b) * SIZE + x + a; inside += pale[i]; sum += light[i]; square += light[i] * light[i]; } inside /= INNER.length; if (inside > .15 || Math.sqrt(square / INNER.length - (sum / INNER.length) ** 2) < 17 || !stands(x, y)) continue; found.push({ x, y, score: w - inside * .6 });
+    }
+    const best = found.reduce((top, item) => item.score > (top?.score || .38) ? item : top, null); if (!best) return null; const close = found.filter(item => item.score > best.score - .06 && Math.hypot(item.x - best.x, item.y - best.y) < 3); return { x: Math.round(close.reduce((sum, item) => sum + item.x, 0) / close.length), y: Math.round(close.reduce((sum, item) => sum + item.y, 0) / close.length), score: best.score };
+  };
+  // Whoever carries the spike has a small yellow triangle with a dark ring in it, half over their icon. Brown scenery is redder than that yellow. y is yellow, d is dark.
+  const MARKER = ['d yyyyyyyyyy ', ' ydyydd y yy ', ' yyydyy yyy  ', '  ydyddydyy  ', '  yyyyyydy   ', '  dyddddy    ', '    yyyyy    ', '    yyyy     ', '    yyyy     '].flatMap((row, y) => [...row].map((what, x) => [x - 6, y - 2, what])), YOLK = MARKER.filter(cell => cell[2] === 'y'), LOOP = MARKER.filter(cell => cell[2] === 'd'), RIMS = turn(11);
+  const carried = (data, people) => {
+    const what = (x, y) => { const p = (y * SIZE + x) * 4, r = data[p], g = data[p + 1], b = data[p + 2]; return (r > 115 && g > 95 && b < r * .62 && r - g < 32 && g - r < 60 ? 1 : 0) + (r * .3 + g * .6 + b * .1 < 120 ? 2 : 0); }; let best = null;
+    for (const spot of people) for (let y = Math.max(14, Math.round(spot.y) - 14); y <= Math.min(SIZE - 15, Math.round(spot.y) + 14); y++) for (let x = Math.max(14, Math.round(spot.x) - 14); x <= Math.min(SIZE - 15, Math.round(spot.x) + 14); x++) {
+      let yolk = 0, loop = 0, past = 0, red = 0, green = 0; for (const [a, b] of YOLK) if (what(x + a, y + b) & 1) { const p = ((y + b) * SIZE + x + a) * 4; yolk++; red += data[p]; green += data[p + 1]; } if (yolk < YOLK.length * .7 || green < red * .86) continue; for (const [a, b] of LOOP) if (what(x + a, y + b) & 2) loop++; for (const [a, b] of RIMS) if (what(x + a, y + b) & 1) past++;
+      const score = yolk / YOLK.length * .65 + loop / LOOP.length * .35; if (score > (best?.score || .69) && past < RIMS.length * .4) best = { x, y: y + 1, score };
+    } return best;
+  };
+  // Opponents have a red, yellow or purple ring, whichever the player picked, around the face of someone still alive.
+  const rivals = (data, faces, map) => {
+    const hue = new Uint8Array(SIZE * SIZE), all = [], got = []; for (let i = 0; i < hue.length; i++) { const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2]; if (r > 150 && g < 105 && b < 125 && r - g > 75) hue[i] = 1; else if (r > 140 && g > 130 && r - b > 60 && Math.abs(r - g) < 32) hue[i] = 2; else if (b > 140 && r > 110 && g < 120 && b - g > 60) hue[i] = 3; }
+    // Counted up once, so places without any of those colours are skipped at once.
+    const w = SIZE + 1, total = new Uint32Array(w * w); for (let y = 0; y < SIZE; y++) for (let x = 0, row = 0; x < SIZE; x++) { if (hue[y * SIZE + x]) row++; total[(y + 1) * w + x + 1] = total[y * w + x + 1] + row; }
+    for (let y = 12; y < SIZE - 12; y++) for (let x = 12; x < SIZE - 12; x++) {
+      if (total[(y + 10) * w + x + 10] - total[(y - 9) * w + x + 10] - total[(y + 10) * w + x - 9] + total[(y - 9) * w + x - 9] < RINGED.length * .08) continue;
+      if ((y < 62 && x > 130) || Math.hypot(x - SIZE / 2, y - SIZE / 2) > 186) continue; const n = [0, 0, 0, 0], round = [0, 0, 0, 0]; for (const [a, b, part] of RINGED) { const what = hue[(y + b) * SIZE + x + a]; n[what]++; round[what] |= part; }
+      const what = n[1] >= n[2] && n[1] >= n[3] ? 1 : n[2] >= n[3] ? 2 : 3, ring = n[what] / RINGED.length; const clear = ring >= .24 && sides(round[what]) >= 8; if (ring < .08 || sides(round[what]) < 3) continue; let filled = 0; for (const [a, b] of DISC) if (hue[(y + b) * SIZE + x + a] === what) filled++; if (filled > DISC.length * .4) continue;
+      if (map && !(map.ground(map.place({ x: (x + .5) / SIZE * UNIT, y: (y + .5) / SIZE * UNIT }), 2) > 0)) continue; const seen = look((a, b, out, i) => { const p = ((y + b) * SIZE + x + a) * 4; for (let c = 0; c < 3; c++) out[i + c] = data[p + c]; });
+      for (const face of faces) { let fit = 0; for (let i = 0; i < seen.length; i++) fit += seen[i] * face.look[i]; if (fit > (clear ? .4 : ring > .16 ? .66 : .7)) all.push({ id: face.id, x, y, fit, ring, clear, score: fit + .35 * Math.min(.6, ring) }); }
+    }
+    for (const item of all.sort((a, b) => b.score - a.score)) if (!got.some(other => other.id === item.id || Math.hypot(other.x - item.x, other.y - item.y) < 9)) got.push(item); return got;
+  };
+  const crew = (data, faces, map, eyes = '') => {
+    // A player's icon is always on the floor. Half a step of slack covers someone pressed against a wall.
+    const stands = (x, y) => { if (!map) return true; const at = map.place({ x: (x + .5) / SIZE * UNIT, y: (y + .5) / SIZE * UNIT }); return map.ground(at, 1) > .25 && map.ground(at, 2) > .36; }, ring = self(data, stands), known = ring && faces.some(face => face.id === eyes);
+    const teal = new Uint8Array(SIZE * SIZE), white = new Uint8Array(SIZE * SIZE), spiked = new Uint8Array(SIZE * SIZE), all = [], owns = [], hud = (x, y) => y < 62 && x > 130;
+    for (let i = 0; i < teal.length; i++) { const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2]; if (g > 115 && b > 100 && g - r > 40 && Math.abs(g - b) < 70) teal[i] = 1; else if (Math.min(r, g, b) > 188) white[i] = 1; else if (r > 140 && g > 130 && r - b > 75 && Math.abs(r - g) < 50) spiked[i] = 1; }
+    const pixel = (x, y, c) => data[(y * SIZE + x) * 4 + c];
+    // Sky, grass and water can have the same colour, but there it also fills the inside, or runs on past the ring.
+    const scenery = (x, y) => { let past = 0, inside = 0; for (const [a, b] of BEYOND[1]) if (teal[(y + b) * SIZE + x + a]) past++; for (const [a, b] of DISC) if (teal[(y + b) * SIZE + x + a]) inside++; return inside > DISC.length * .45 ? 1 : past / BEYOND[1].length; };
+    // How many ring-coloured pixels are near a spot, added up once, so empty floor is skipped at once.
+    const total = new Uint32Array((SIZE + 1) * (SIZE + 1)); for (let y = 0; y < SIZE; y++) for (let x = 0, row = 0; x < SIZE; x++) { const i = y * SIZE + x; row += teal[i] | white[i] | spiked[i]; total[(y + 1) * (SIZE + 1) + x + 1] = total[y * (SIZE + 1) + x + 1] + row; }
+    const colour = (x, y) => { const w = SIZE + 1, a = x - 9, b = x + 10, c = (y - 9) * w, d = (y + 10) * w; return total[d + b] - total[c + b] - total[d + a] + total[c + a]; };
+    // How well a face fits, going by only some of its pixels.
+    const partly = (x, y, face, seen) => { let fit = 0, one = 0, two = 0; for (let c = 0; c < 3; c++) { let m = 0, n = 0; for (const i of seen) { m += pixel(x + DISC[i][0], y + DISC[i][1], c); n += face.look[i * 3 + c]; } m /= seen.length; n /= seen.length; for (const i of seen) { const p = pixel(x + DISC[i][0], y + DISC[i][1], c) - m, q = face.look[i * 3 + c] - n; fit += p * q; one += p * p; two += q * q; } } return Math.sqrt(one / seen.length / 3) < 14 ? 0 : fit / (Math.sqrt(one * two) || 1); };
+    for (let y = 12; y < SIZE - 12; y++) for (let x = 12; x < SIZE - 12; x++) {
+      if (colour(x, y) < RINGED.length * .12 || Math.hypot(x - SIZE / 2, y - SIZE / 2) > 186) continue; let t = 0, w = 0, around = 0, pale = 0, bomb = 0; for (const [a, b, part] of RINGED) { const i = (y + b) * SIZE + x + a; if (teal[i]) { t++; around |= part; } else if (white[i]) { w++; pale |= part; } else if (spiked[i]) bomb |= part; } // the spike covers part of the ring of who carries it
+      t /= RINGED.length; w /= RINGED.length;
+      const mine = w >= (bomb ? .22 : .3) && w > t && sides(pale | bomb) >= 9; const weak = !mine && (t < .22 || sides(around | (around ? bomb : 0)) < 7); if (hud(x, y) || (weak && (t < .12 || sides(around | bomb) < 4)) || (mine && ring) || (ring && Math.hypot(x - ring.x, y - ring.y) < 4) || !stands(x, y)) continue; const spill = mine ? 0 : scenery(x, y); if (spill > .52) continue;
+      let sum = 0, square = 0; for (const [a, b] of DISC) { const p = ((y + b) * SIZE + x + a) * 4, l = data[p] * .3 + data[p + 1] * .6 + data[p + 2] * .1; sum += l; square += l * l; } if (Math.sqrt(square / DISC.length - (sum / DISC.length) ** 2) < (mine ? 24 : 16)) continue;
+      const seen = look((a, b, out, i) => { const p = ((y + b) * SIZE + x + a) * 4; for (let c = 0; c < 3; c++) out[i + c] = data[p + c]; });
+      const clear = bomb ? DISC.map((_, i) => i).filter(i => !spiked[(y + DISC[i][1]) * SIZE + x + DISC[i][0]]) : DISC, some = clear.length < DISC.length && clear.length > DISC.length * .5;
+      for (const face of faces) { if ((eyes && (ring || mine) && mine !== (face.id === eyes)) || (known && face.id === eyes)) continue; let fit = 0; if (some) fit = partly(x, y, face, clear); else for (let i = 0; i < seen.length; i++) fit += seen[i] * face.look[i]; if (eyes && !mine && face.id === eyes) { if (fit > .55) owns.push({ id: face.id, x, y, mine: true, score: fit }); continue; } if (fit > (mine ? .5 : weak ? .66 : .3 + Math.max(0, spill - .15) * .8)) all.push({ id: face.id, x, y, mine, score: fit + .35 * Math.min(.6, mine ? w : t) + (!mine && t > .4 && sides(around) >= 9 ? .1 : 0) }); }
+    }
+    if (known) all.push({ id: eyes, x: ring.x, y: ring.y, mine: true, score: 9 });
+    else if (ring) { const seen = look((a, b, out, i) => { const p = ((ring.y + b) * SIZE + ring.x + a) * 4; for (let c = 0; c < 3; c++) out[i + c] = data[p + c]; }); for (const face of faces) { let fit = 0; for (let i = 0; i < seen.length; i++) fit += seen[i] * face.look[i]; all.push({ id: face.id, x: ring.x, y: ring.y, mine: true, score: 1 + fit }); } }
+    // Everyone gets the spot that suits the whole team best, so two agents standing together are not mixed up.
+    const picks = faces.map(face => { const spots = []; for (const item of all.filter(item => item.id === face.id).sort((a, b) => b.score - a.score)) { if (!spots.some(other => Math.hypot(other.x - item.x, other.y - item.y) < 5)) spots.push(item); if (spots.length > 4) break; } return spots; });
+    let got = [], top = 0; const choose = (i, chosen, sum) => { if (i === picks.length) { if (sum > top) { top = sum; got = [...chosen]; } return; } for (const item of picks[i]) if (!chosen.some(other => (item.mine && other.mine) || Math.hypot(other.x - item.x, other.y - item.y) < 9)) { chosen.push(item); choose(i + 1, chosen, sum + item.score - .54); chosen.pop(); } choose(i + 1, chosen, sum); }; choose(0, [], 0);
+    // Whoever is alive but not found stands under someone else. Look again with only the part of the face that still shows.
+    const covered = (x, y) => got.some(other => (other.x - x) ** 2 + (other.y - y) ** 2 < 64);
+    for (let left = faces.filter(face => !got.some(item => item.id === face.id)); left.length;) {
+      let best = null, guess = null; for (let y = 12; y < SIZE - 12; y++) for (let x = 12; x < SIZE - 12; x++) {
+        if (colour(x, y) < 3 || hud(x, y) || Math.hypot(x - SIZE / 2, y - SIZE / 2) > 186) continue; const near = got.some(other => Math.hypot(other.x - x, other.y - y) < 17); if (got.some(other => Math.hypot(other.x - x, other.y - y) < 3)) continue;
+        let t = 0, w = 0, open = 0, around = 0; for (const [a, b, part] of RINGED) { if (covered(x + a, y + b)) continue; open++; const i = (y + b) * SIZE + x + a; if (teal[i]) { t++; around |= part; } else if (white[i] || spiked[i]) { w++; around |= part; } }
+        const ring = open > 12 ? Math.max(t, w) / open : 0; if (ring < (near ? .2 : .24) || sides(around) < (near ? 3 : 7) || (w > t && got.some(other => other.mine)) || !stands(x, y) || (!near && scenery(x, y) > .3)) continue;
+        const seen = []; DISC.forEach(([a, b], i) => { if (!covered(x + a, y + b) && !spiked[(y + b) * SIZE + x + a]) seen.push(i); }); if (seen.length < DISC.length * .28) continue;
+        for (const face of left) { const own = w > t && sides(around) >= 10; if (eyes && (w > t) !== (face.id === eyes)) continue; const fit = eyes && own ? Math.max(.3, partly(x, y, face, seen)) : partly(x, y, face, seen); if (!fit) continue;
+          const score = fit * (.62 + .38 * seen.length / DISC.length) + .3 * Math.min(.6, ring); const item = { id: face.id, x, y, mine: w > t, score: score + (w > t && sides(around) >= 10 ? .12 : 0), guess: score < .5 && !(w > t) }; if (fit > (own && eyes ? .29 : near || own ? .36 : .52) && score > (own ? .36 : near ? .4 : .6) && (!best || score > best.score)) best = item; if (near && (!guess || score > guess.score)) guess = item; }
+      }
+      // Sometimes the one whose view it is has the same ring as everyone else.
+      if (!best && left.some(face => face.id === eyes)) best = owns.sort((a, b) => b.score - a.score).find(item => !got.some(other => Math.hypot(other.x - item.x, other.y - item.y) < 9)) || null;
+      // Completely covered: right beside whoever is on top, and the board says it is a guess.
+      best ||= guess && { ...guess, guess: true }; if (!best) { const on = got.find(item => item.mine) || got[0]; if (!on) break; best = { id: left[0].id, x: on.x + 5, y: on.y + 3, mine: false, score: 0, guess: true }; } got.push(best); left = left.filter(face => face.id !== best.id);
+    }
+    return got.map(({ id, x, y, mine, score, guess = false }) => ({ id, guess, side: mine ? 'me' : 'team', score, x: Math.round((x + .5) / SIZE * UNIT), y: Math.round((y + .5) / SIZE * UNIT) }));
+  };
+
+  // Which ability a small icon shows, out of the ones the agents on that side have. Given as see-through pictures, MARK pixels wide.
+  const MARK = 13, INK = []; for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) if (Math.hypot(x, y) <= 5.3) INK.push([x, y]);
+  const FULL = []; for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) if (Math.hypot(x, y) <= 6.4) FULL.push([x, y]);
+  const flat = values => { const mean = values.reduce((a, b) => a + b, 0) / values.length, moved = values.map(value => value - mean), long = Math.sqrt(moved.reduce((a, b) => a + b * b, 0)) || 1; return moved.map(value => value / long); };
+  const markOf = (id, data, big = data, wide = MARK) => { const middle = (from, size) => ([x, y]) => from[((y + (size >> 1)) * size + x + (size >> 1)) * 4 + 3]; return { id, look: flat(INK.map(middle(data, MARK))), full: flat(FULL.map(middle(big, wide))) }; };
+  const which = (data, spot, marks, least = .5, ahead = .08) => {
+    const u = Math.round(spot.x / UNIT * SIZE - .5), v = Math.round(spot.y / UNIT * SIZE - .5), scores = marks.map(() => -1); if (!marks.length || u < 9 || v < 9 || u > SIZE - 10 || v > SIZE - 10) return '';
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const seen = flat(FULL.map(([x, y]) => { const p = ((v + dy + y) * SIZE + u + dx + x) * 4; return spot.foe ? Math.max(data[p], data[p + 1], data[p + 2]) : Math.min(data[p], data[p + 1], data[p + 2]); })); marks.forEach((mark, k) => { const sum = seen.reduce((all, value, i) => all + value * mark.full[i], 0); if (sum > scores[k]) scores[k] = sum; }); }
+    const order = scores.map((score, k) => ({ score, k })).sort((a, b) => b.score - a.score); return order[0].score >= least && order[0].score - (order[1]?.score ?? 0) >= ahead ? marks[order[0].k].id : '';
+  };
+
+  // Whose eyes these are, played or spectated: the four abilities at the bottom of the screen belong to that agent.
+  const bar = ({ wide, shape }) => [-.1574, -.0525, .0522, .1569].map(off => ({ x: .5 + off * wide / shape, y: .93, w: .0232 * wide / shape, h: .0232 }));
+  const viewer = (parts, marks) => {
+    const seen = parts.map(data => flat(INK.map(([x, y]) => { const p = ((y + 6) * MARK + x + 6) * 4; return Math.min(data[p], data[p + 1], data[p + 2]); }))), sums = {};
+    for (const mark of marks) { const [agent, slot] = mark.id.split('.'); if (!seen[slot]) continue; sums[agent] = (sums[agent] || 0) + Math.max(0, mark.look.reduce((sum, value, i) => sum + value * seen[slot][i], 0)); }
+    const order = Object.entries(sums).sort((a, b) => b[1] - a[1]); return order.length && order[0][1] > 1.3 && order[0][1] - (order[1]?.[1] ?? 0) > .3 ? order[0][0] : '';
+  };
+
+  // Walls and long utility: straight or bent coloured strips across the floor. Mine keep their own colour, the enemy's are red.
+  const strips = (data, map, taken) => {
+    const n = SIZE * SIZE, hue = new Int16Array(n).fill(-1), done = new Uint8Array(n), found = [], real = (x, y) => map.place({ x: (x + .5) / SIZE * UNIT, y: (y + .5) / SIZE * UNIT }), floor = (x, y) => map.onFloor(real(x, y));
+    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+      if (Math.hypot(x - SIZE / 2, y - SIZE / 2) > 186 || (y < 62 && x > 130) || taken.some(spot => (spot.x - x) ** 2 + (spot.y - y) ** 2 < 121)) continue;
+      const p = (y * SIZE + x) * 4, r = data[p], g = data[p + 1], b = data[p + 2], most = Math.max(r, g, b), gap = most - Math.min(r, g, b); if (gap < 58 || most < 105) continue;
+      const turn = Math.round((most === r ? ((g - b) / gap + 6) % 6 : most === g ? (b - r) / gap + 2 : (r - g) / gap + 4) * 60); if ((turn > 38 && turn < 68) || (turn > 158 && turn < 178)) continue; hue[y * SIZE + x] = turn; // yellow and turquoise are doors and sites
+    }
+    const apart = (a, b) => Math.abs((a - b + 540) % 360 - 180);
+    for (let start = 0; start < n; start++) {
+      if (hue[start] < 0 || done[start]) continue; done[start] = 1; const all = [start]; for (let k = 0; k < all.length && all.length < 5200; k++) { const i = all[k], x = i % SIZE, y = i / SIZE | 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const u = x + dx, v = y + dy, j = v * SIZE + u; if (u < 0 || v < 0 || u >= SIZE || v >= SIZE || done[j] || hue[j] < 0 || apart(hue[j], hue[i]) > 16) continue; done[j] = 1; all.push(j); } }
+      if (all.length < 45 || all.length > 5000) continue; const spots = all.map(i => [i % SIZE, i / SIZE | 0]); if (spots.filter(([x, y]) => floor(x, y)).length < all.length * (all.length > 700 ? .4 : .66)) continue;
+      // Walk along it from one end to the other.
+      const own = new Set(all), walk = from => { const steps = new Map([[from, 0]]), list = [from]; for (let k = 0; k < list.length; k++) { const i = list[k], x = i % SIZE, y = i / SIZE | 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const j = (y + dy) * SIZE + x + dx; if (own.has(j) && !steps.has(j)) { steps.set(j, steps.get(i) + Math.max(1, Math.hypot(dx, dy))); list.push(j); } } } return { steps, last: list.reduce((a, b) => steps.get(b) > steps.get(a) ? b : a) }; };
+      const { steps, last } = walk(walk(start).last), long = steps.get(last), wide = all.length / Math.max(1, long); if (long < 22 || wide > 13 || long / wide < 3.2) continue;
+      const parts = Math.max(1, Math.min(20, Math.round(long / 9))), sums = Array.from({ length: parts + 1 }, () => [0, 0, 0]); for (const [i, d] of steps) { const sum = sums[Math.min(parts, Math.round(d / long * parts))]; sum[0] += i % SIZE; sum[1] += i / SIZE | 0; sum[2]++; }
+      const line = sums.filter(sum => sum[2]).map(sum => [sum[0] / sum[2], sum[1] / sum[2]]); if (line.length < 2) continue;
+      // The floor beside it is grey. Scenery has more scenery beside it.
+      let grey = 0, sides = 0; line.forEach(([x, y], i) => { const [a, b] = line[Math.max(0, i - 1)], [c, d] = line[Math.min(line.length - 1, i + 1)], size = Math.hypot(c - a, d - b) || 1; for (const way of [-1, 1]) { const u = Math.round(x - (d - b) / size * way * (wide / 2 + 5)), v = Math.round(y + (c - a) / size * way * (wide / 2 + 5)); if (!floor(u, v)) continue; const p = (v * SIZE + u) * 4; sides++; if (Math.max(data[p], data[p + 1], data[p + 2]) - Math.min(data[p], data[p + 1], data[p + 2]) < 40) grey++; } }); if (sides < 3 || grey / sides < .74) continue;
+      const tones = all.map(i => hue[i]).sort((a, b) => a - b), tone = tones[tones.length >> 1]; found.push({ line, long, wide, tone, foe: tone < 14 || tone > 344 });
+    }
+    // Pieces of one wall, cut by an icon on top of it.
+    for (let again = true; again;) { again = false; for (let i = 0; i < found.length && !again; i++) for (let j = 0; j < found.length && !again; j++) { if (i === j || apart(found[i].tone, found[j].tone) > 12) continue; const a = found[i], b = found[j]; for (const one of [a.line, [...a.line].reverse()]) for (const two of [b.line, [...b.line].reverse()]) { if (again) break; const [px, py] = one.at(-1), [qx, qy] = two[0], [ox, oy] = one.at(-2), [rx, ry] = two[1], gap = Math.hypot(qx - px, qy - py), way = Math.atan2(py - oy, px - ox), next = Math.atan2(ry - qy, rx - qx); if (gap > 30 || Math.cos(way - next) < .86 || (gap > 6 && Math.cos(way - Math.atan2(qy - py, qx - px)) < .8)) continue; found[i] = { ...a, line: [...one, ...two].slice(0, 24), long: a.long + b.long + gap, wide: (a.wide + b.wide) / 2 }; found.splice(j, 1); again = true; } } }
+    return found;
+  };
+  // Which ability drew it: the colour first, then how wide and how long that ability can be.
+  const TONES = { 'harbor.1': [195, 216], 'neon.0': [217, 242], 'viper.2': [85, 157], 'phoenix.0': [15, 37], 'astra.3': [243, 312], 'sage.0': [178, 200], 'vyse.1': [243, 312], 'deadlock.2': [178, 200], 'sova.3': [178, 200], 'iso.0': [243, 300] };
+  const wallOf = (strip, kits, metre) => {
+    const long = strip.long / metre, wide = strip.wide / metre, list = kits.filter(ability => ['line', 'bar', 'lane'].includes(ability.shape) && long < ability.size * 1.2 + 3 && (ability.id !== 'harbor.1' || long > 14)).map(ability => { const tone = TONES[ability.id], fits = !strip.foe && tone && strip.tone >= tone[0] && strip.tone <= tone[1]; return { id: ability.id, off: (fits ? 0 : strip.foe ? 1 : tone ? 3 : 1.6) + Math.abs(Math.log((wide + .6) / (Math.max(ability.wide, 1.1) + .6))) + (ability.icon === 'wall' ? 0 : .3) }; }).sort((a, b) => a.off - b.off);
+    return list.length && list[0].off < 2.6 ? list[0].id : 'wall';
+  };
+
+  // Everything the minimap shows at one moment, on the real map. `grab` gives the pixels of a part of the picture,
+  // `hints` are maps it is likely to be, `team` everyone seen on my side so far, `marks` the ability icons of some agents.
+  // Some icons are see-through, so their disc is only dark next to what is around it. These have to match an ability clearly.
+  const hoop = (r, n) => Array.from({ length: n }, (_, i) => [Math.round(Math.cos(i / n * Math.PI * 2) * r), Math.round(Math.sin(i / n * Math.PI * 2) * r)]), HALO = [hoop(6.6, 28), hoop(8, 28)], BEYOND = [hoop(10, 28), hoop(11.4, 28)];
+  const faint = data => {
+    const high = (x, y) => { const p = (y * SIZE + x) * 4; return Math.max(data[p], data[p + 1], data[p + 2]); }, low = (x, y) => { const p = (y * SIZE + x) * 4; return Math.min(data[p], data[p + 1], data[p + 2]); }, found = [];
+    for (let y = 16; y < SIZE - 16; y++) for (let x = 16; x < SIZE - 16; x++) {
+      if (Math.hypot(x - SIZE / 2, y - SIZE / 2) > SIZE * .45 || (high(x, y - 7) < 100) + (high(x, y + 7) < 100) + (high(x - 7, y) < 100) + (high(x + 7, y) < 100) < 2) continue; let best = 0; for (const size of [0, 1]) { let dark = 0, sum = 0; for (const [a, b] of HALO[size]) { const v = high(x + a, y + b); if (v < 100) dark++; sum += Math.min(v, 160); } if (dark < 20) continue; let out = 0; for (const [a, b] of BEYOND[size]) if (high(x + a, y + b) > sum / 28 + 22) out++; if (out >= 14) best = Math.max(best, dark + out / 2); }
+      if (!best) continue; let white = 0; for (const [a, b] of INK) if (low(x + a, y + b) > 150) white++; white /= INK.length; if (white > .14 && white < .72) found.push({ x, y, score: best });
+    }
+    return found.sort((a, b) => b.score - a.score).reduce((list, item) => { if (!list.some(other => Math.hypot(other.x - item.x, other.y - item.y) < 8)) list.push(item); return list; }, []);
+  };
+  const scene = async ({ grab, width, height, pictures, hints = [], team = [], marks, kits = {}, spans = {} }) => {
+    const plan = id => pictures.plans.filter(item => item.id === id), where = data => locate(data, SIZE, pictures.plans) || hints.filter(id => plan(id).length).reduce((got, id) => got || locate(data, SIZE, plan(id)), null);
+    const found = find(place => grab(place, SIZE), width, height, where); if (!found) return null; const data = grab(found.place, SIZE), map = where(data); if (!map) return { map: '', tokens: [], hidden: [], alive: { team: [], foe: [] } };
+    const up = { team: [], foe: [] }; for (const slot of slots(found.place)) { const id = alive(grab(slot, SLOT), pictures.heads, slot.side === 'foe'); if (id) up[slot.side].push(id); }
+    const eyes = up.team.length ? viewer(bar(found.place).map(spot => grab(spot, MARK)), await marks(up.team)) : '', faces = ids => pictures.faces.filter(face => ids.includes(face.id)), person = token => token.kind === 'agent' && token.from; let tokens = found.tokens;
+    if (up.team.length) tokens = [...crew(data, faces(up.team), map, eyes).map(({ id, side, x, y, guess }) => ({ kind: 'agent', what: id, side, x, y, guess })), ...tokens.filter(token => !person(token) || token.side === 'foe')];
+    else { const people = tokens.filter(token => person(token) && token.side !== 'foe'), names = who(data, people.map(token => token.from), pictures.faces); people.forEach((token, i) => { token.what = names[i]; }); }
+    // An enemy icon is one of the enemies still alive. Anything left over was not a person.
+    const units = value => Math.round((value + .5) / SIZE * UNIT), pix = value => value / UNIT * SIZE - .5, held = carried(data, tokens.filter(token => token.kind === 'agent' && token.side !== 'foe').map(({ x, y }) => ({ x: pix(x), y: pix(y) })));
+    if (held) tokens = [...tokens.filter(token => token.kind !== 'spike'), { kind: 'spike', x: units(held.x), y: units(held.y) }];
+    const seenFoes = rivals(data, up.foe.length ? faces(up.foe) : pictures.faces, map).filter(item => (up.foe.length || item.fit > .6) && (item.clear || !tokens.some(other => (other.kind === 'spike' || (other.kind === 'agent' && other.side !== 'foe')) && Math.hypot(other.x - units(item.x), other.y - units(item.y)) < UNIT * .03))).map(({ id, x, y }) => ({ kind: 'agent', what: id, side: 'foe', x: units(x), y: units(y) }));
+    // What is left on their side is a question mark where someone was last seen. Pink hair on a teammate is not one.
+    tokens = [...seenFoes, ...tokens.filter(token => token.kind !== 'agent' || token.side !== 'foe' || (!token.from && map.ground(map.place(token), 2) > 0 && !tokens.some(other => other.kind === 'agent' && other.side !== 'foe' && Math.hypot(other.x - token.x, other.y - token.y) < UNIT * .03) && !seenFoes.some(other => Math.hypot(other.x - token.x, other.y - token.y) < UNIT * .035)))].map(({ from, ...token }) => token);
+    // A smoke is dark all through. With something white in it, it is an icon that a rough recording has smeared.
+    for (const token of tokens) if (token.what === 'smoke') { const u = Math.round(token.x / UNIT * SIZE - .5), v = Math.round(token.y / UNIT * SIZE - .5); let white = 0; for (const [x, y] of INK) { const p = ((v + y) * SIZE + u + x) * 4; if (Math.min(data[p], data[p + 1], data[p + 2]) > 150) white++; } if (white > INK.length * .1) token.what = 'gadget'; }
+    // Dark gaps between walls look like smokes too, but a smoke is thrown onto the floor.
+    tokens = tokens.filter(token => token.what !== 'smoke' || map.ground(map.place(token), 2) >= .5);
+    // Icons of utility: first the agents alive, then everyone seen on that side, then every agent if it is very clear.
+    for (const side of ['team', 'foe']) for (const token of tokens.filter(item => item.what === 'gadget' && item.side === side)) {
+      const spot = { ...token, foe: side === 'foe' }, near = up[side], wider = side === 'team' ? team.filter(id => !near.includes(id)) : [];
+      token.what = (near.length && which(data, spot, await marks(near), .42, .05)) || (wider.length && which(data, spot, await marks(wider), .5, .08)) || which(data, spot, await marks(pictures.faces.map(face => face.id)), .62, .08) || '';
+    }
+    // Some belong to someone who has died since, so a clearly better match from anyone else wins.
+    if (up.team.length) { const own = await marks([...new Set([...up.team, ...team])]), any = await marks(pictures.faces.map(face => face.id)); for (const { x, y, score } of faint(data)) { if (score < 32) continue; const token = { kind: 'utility', what: 'gadget', side: 'team', x: (x + .5) / SIZE * UNIT, y: (y + .5) / SIZE * UNIT }; if (tokens.some(other => (other.what || other.kind !== 'utility') && Math.hypot(other.x - token.x, other.y - token.y) < UNIT * .022)) continue; const what = map.ground(map.place(token), 2) > .25 && (which(data, token, any, .6, .08) || which(data, token, own, .5, .05)); if (what) tokens.push({ ...token, what }); } }
+    // Walls, on their exact line. A thin turquoise line straight up from my own icon is only where I am aiming.
+    const pixel = token => ({ x: token.x / UNIT * SIZE - .5, y: token.y / UNIT * SIZE - .5 }), corner = map.place({ x: 0, y: 0 }), edge = map.place({ x: UNIT, y: 0 }), metre = SIZE / (Math.hypot(edge.x - corner.x, edge.y - corner.y) / UNIT * (spans[map.id] || 135)), here = tokens.map(pixel), abilities = ids => ids.flatMap(id => kits[id] || []), walls = [];
+    for (const strip of strips(data, map, here)) {
+      const me = tokens.filter(token => token.side === 'me').map(pixel)[0], ends = [strip.line[0], strip.line.at(-1)]; if (strip.wide < 5.4 && strip.tone > 176 && strip.tone < 188 && Math.abs(ends[0][0] - ends[1][0]) < 5 && (!me || Math.min(...ends.map(([x]) => Math.abs(x - me.x))) < 14)) continue;
+      const what = wallOf(strip, abilities(strip.foe ? (up.foe.length ? up.foe : pictures.faces.map(face => face.id)) : [...new Set([...up.team, ...team])]), metre), owner = tokens.find(token => token.kind === 'agent' && token.what === what.split('.')[0] && (token.side === 'foe') === strip.foe), from = owner && pixel(owner);
+      if (what === 'wall') continue; const under = strip.line.map(([x, y]) => map.ground(map.place({ x: (x + .5) / SIZE * UNIT, y: (y + .5) / SIZE * UNIT }), 2)); if (under.reduce((a, b) => a + b, 0) / under.length < .4) continue; const line = from && Math.hypot(ends[1][0] - from.x, ends[1][1] - from.y) < Math.hypot(ends[0][0] - from.x, ends[0][1] - from.y) ? [...strip.line].reverse() : strip.line, real = line.map(([x, y]) => map.place({ x: (x + .5) / SIZE * UNIT, y: (y + .5) / SIZE * UNIT }));
+      const start = { x: Math.max(0, Math.min(UNIT, real[0].x)), y: Math.max(0, Math.min(UNIT, real[0].y)) }; walls.push({ kind: 'utility', what, side: strip.foe ? 'foe' : 'team', ...start, path: real.map(spot => [spot.x - start.x, spot.y - start.y]) });
+    }
+    // Whoever stands in a beam cuts it in two, so pieces on one line are one beam. It starts at Sova, who can be hidden under it.
+    for (const side of ['team', 'foe']) {
+      const pieces = walls.filter(wall => wall.what === 'sova.3' && wall.side === side); if (!pieces.length) continue; const ends = pieces.flatMap(wall => [[wall.x, wall.y], [wall.x + wall.path.at(-1)[0], wall.y + wall.path.at(-1)[1]]]); let [a, b, far] = [ends[0], ends[1], 0]; for (const p of ends) for (const q of ends) { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d > far) [a, b, far] = [p, q, d]; }
+      if (ends.some(([x, y]) => Math.abs((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / far > UNIT * .02)) continue; const owner = tokens.find(token => token.kind === 'agent' && token.what === 'sova' && (token.side === 'foe') === (side === 'foe')), at = owner && map.place(owner); const shows = ([x, y]) => { let top = 0; const back = map.unplace({ x, y }), u = Math.round(back.x / UNIT * SIZE - .5), v = Math.round(back.y / UNIT * SIZE - .5), [face] = faces(['sova']); if (!face || u < 14 || v < 14 || u > SIZE - 15 || v > SIZE - 15) return 0; for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) { const seen = look((p, q, out, k) => { const n = ((v + j + q) * SIZE + u + i + p) * 4; for (let c = 0; c < 3; c++) out[k + c] = data[n + c]; }); let fit = 0, skin = 0; for (let k = 0; k < seen.length; k++) fit += seen[k] * face.look[k]; for (const [p, q] of DISC) { const n = ((v + j + q) * SIZE + u + i + p) * 4; if (data[n] - data[n + 2] > 18 && data[n] > 90) skin++; } top = Math.max(top, fit * .5 + skin / DISC.length); } return top; };
+      if (owner?.guess ? shows(b) > shows(a) : at && Math.hypot(at.x - b[0], at.y - b[1]) < Math.hypot(at.x - a[0], at.y - a[1])) [a, b] = [b, a];
+      for (const piece of pieces) walls.splice(walls.indexOf(piece), 1); walls.push({ kind: 'utility', what: 'sova.3', side, x: a[0], y: a[1], path: [[0, 0], [b[0] - a[0], b[1] - a[1]]] }); if (owner?.guess) owner.spot = { x: a[0], y: a[1] };
+    }
+    // Smokes look the same whoever threw them, so they go to whoever on the team has them, the main smoker first.
+    const FIRST = ['omen', 'clove', 'brimstone', 'astra', 'viper', 'harbor', 'miks', 'jett', 'cypher'], smoker = ids => FIRST.filter(id => ids.includes(id)).map(id => kits[id]?.find(ability => ability.shape === 'smoke')).filter(Boolean)[0], by = smoker(up.team) || smoker(team), against = !by && smoker(up.foe);
+    tokens = tokens.map(token => token.what === 'smoke' && (by || against) ? { ...token, what: (by || against).id, side: by ? 'team' : 'foe', turn: 270 } : token);
+    const cloud = token => token.what === 'smoke' || (kits[token.what?.split('.')[0]] || []).some(ability => ability.id === token.what && ability.shape === 'smoke');
+    tokens = tokens.filter(token => token.kind !== 'utility' || token.what).map(({ spot, ...token }) => ({ ...token, ...(spot || map.place(token)) })).concat(walls).filter(token => token.x >= 0 && token.y >= 0 && token.x <= UNIT && token.y <= UNIT && (token.guess || token.path || cloud(token) || map.onFloor(token)));
+    return { map: map.id, eyes, tokens: tokens.map(({ guess, ...token }) => token), alive: up, hidden: tokens.filter(token => token.guess).map(token => token.what) };
+  };
+
+  // The pictures of every map and agent, read once and kept. An agent's abilities are read when they are in the round.
+  const canvasRead = async (url, size) => { const canvas = typeof document === 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true }); let image; if (typeof document === 'undefined') image = await createImageBitmap(await (await fetch(url)).blob(), { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' }); else { image = new Image(); image.src = url; await image.decode(); } const { width: natural, height: tall } = image; if (size >= GRID) { canvas.width = canvas.height = size; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(image, 0, 0, size, size); return ctx.getImageData(0, 0, size, size).data; }
+    // Tiny copies are averaged by hand: every browser shrinks a little differently, and here it matters.
+    const w = canvas.width = natural, h = canvas.height = tall; ctx.drawImage(image, 0, 0); const from = ctx.getImageData(0, 0, w, h).data, out = new Uint8ClampedArray(size * size * 4);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { const a = x * w / size, b = (x + 1) * w / size, c = y * h / size, d = (y + 1) * h / size, sum = [0, 0, 0, 0]; let all = 0; for (let v = Math.floor(c); v < d; v++) for (let u = Math.floor(a); u < b; u++) { const part = (Math.min(b, u + 1) - Math.max(a, u)) * (Math.min(d, v + 1) - Math.max(c, v)), p = (v * w + u) * 4, solid = from[p + 3] * part; all += part; sum[3] += solid; for (let k = 0; k < 3; k++) sum[k] += from[p + k] * solid; } const p = (y * size + x) * 4; for (let k = 0; k < 3; k++) out[p + k] = sum[3] ? sum[k] / sum[3] : 0; out[p + 3] = sum[3] / all; }
+    return out; };
+  // Cove's icon fills the whole bubble, so it is bigger than the others.
+  const WIDE = { 'harbor.2': 19 }, kits = {}, loadMarks = (base, agents) => Promise.all(agents.map(agent => kits[agent] ||= Promise.all((agent === 'astra' ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]).map(async i => { const id = agent + '.' + i, file = base + 'util-' + agent + '-' + i + '.webp', small = await canvasRead(file, MARK), wide = WIDE[id]; return wide ? markOf(id, small, await canvasRead(file, wide), wide) : markOf(id, small); })).catch(() => { delete kits[agent]; return []; }))).then(all => all.flat());
+  let pictures = null; const load = (base, maps, agents) => pictures ||= (async () => {
+    const read = (name, size) => canvasRead(base + name + '.webp', size);
+    return { plans: await Promise.all(maps.map(async id => planOf(id, await read('map-' + id, GRID), await read('map-' + id, SIZE)))), faces: await Promise.all(agents.map(async id => faceOf(id, await read('agent-' + id, FACE)))), heads: await Promise.all(agents.map(async id => headOf(id, await read('agent-' + id, HEAD)))) };
+  })().catch(() => { pictures = null; return null; });
+  const api = Object.freeze({ SIZE, UNIT, places, kind, read, find, merge, outline, trace, locate, GRID, planOf, match, FACE, faceOf, who, HEAD, SLOT, slots, headOf, alive, bar, viewer, crew, rivals, strips, faint, scene, MARK, markOf, which, load, loadMarks });
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else scope.KixotMinimap = api;
+})(globalThis);

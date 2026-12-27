@@ -39,7 +39,7 @@
   };
 
   const create = ({ onStart, onVolume, onDetail, onTour }) => {
-    const tray = $('tray'), tabs = $('tabs'), TABS = { map: 'Map', agent: 'Agent', round: 'Round', level: 'Difficulty', gun: 'Gun', cross: 'Crosshair', keys: 'Keybinds', prefs: 'Settings', own: 'My rounds' }; let own = null, open = 'agent', marks = [], sky = '';
+    const tray = $('tray'), tabs = $('tabs'), TABS = { map: 'Map', agent: 'Agent', round: 'Round', level: 'Difficulty', gun: 'Gun', cross: 'Crosshair', keys: 'Keybinds', prefs: 'Settings', own: 'My rounds' }; let own = null, open = location.hash === '#my-rounds' ? 'own' : 'agent', marks = [], sky = '';
     const press = (row, value, node) => { node.type = 'button'; node.addEventListener('click', () => { choice[row] = value; settle(); save(); show(row === 'agent' || row === 'side' || row === 'mode' || row === 'map'); }); marks.push({ row, value, node }); return node; };
     const chip = (row, value, name) => press(row, value, make('button', 'chip', name)), chips = (row, items) => { const node = make('div', 'chips'); node.setAttribute('role', 'group'); for (const [value, name] of items) if (fits(row, value)) node.append(chip(row, value, name)); return node; };
     const line = (label, node) => { const row = make('div', 'line'); row.append(make('span', 'line__name', label), node); return row; };

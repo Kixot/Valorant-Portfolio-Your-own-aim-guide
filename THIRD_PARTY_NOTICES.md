@@ -50,3 +50,7 @@ Files in `assets/vendor/` are unmodified copies, served from this site so pages 
 ## Valorant data
 
 `assets/valorant/` holds rank and Vandal skin names and images copied from valorant-api.com by `tools/update-valorant-data.cjs`. Valorant and its assets belong to Riot Games. Kixot was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.
+
+## Icarus
+
+The board's pictures of smokes, Sage's wall and Astra's star (`assets/valorant/board/smoke-*.webp`, `wall-sage.webp` and `util-astra-4.webp`) come from [Icarus](https://github.com/SunkenInTime/icarus), Copyright 2026 Dara Adedeji, under the Apache License 2.0. The licence text is in `assets/valorant/board/ICARUS-LICENSE.txt`. Changes: files renamed, Omen's smoke made lighter so it shows on a dark map, the wall turned on its side, the star scaled to 72 pixels.

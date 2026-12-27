@@ -71,7 +71,9 @@
     return kept.sort((a, b) => a.start - b.start);
   };
   // One side gains one point each round. Of all score lines that do so, take the one
-  // that agrees with the most readings.
+  // that agrees with the most readings. A map has 24 rounds at most, and after that overtime,
+  // where nobody is ever two ahead when a round starts. Past that the next map has begun.
+  const possible = (l, r) => l + r <= 23 || Math.abs(l - r) <= 1, decided = (l, r) => Math.max(l, r) >= 13 && Math.abs(l - r) >= 2, matchPoint = (l, r) => Math.max(l, r) >= 12;
   const numberRounds = (starts, readings) => {
     if (!starts.length) return [];
     const seen = starts.map((item, index) => {
@@ -83,18 +85,21 @@
       });
       return (l, r) => (left.get(l) || 0) + (right.get(r) || 0);
     });
-    let total = Array.from({ length: SCORES * SCORES }, (_, state) => seen[0](Math.floor(state / SCORES), state % SCORES)); const back = [];
+    let total = Array.from({ length: SCORES * SCORES }, (_, state) => { const l = Math.floor(state / SCORES), r = state % SCORES; return possible(l, r) ? seen[0](l, r) : -Infinity; }); const back = [];
     for (let i = 1; i < starts.length; i++) {
       const next = new Array(total.length), from = new Array(total.length), top = total.indexOf(Math.max(...total));
+      // A map mostly ends on match point, so starting over is easy there and takes more proof anywhere else.
+      let over = -1; total.forEach((value, state) => { if (matchPoint(Math.floor(state / SCORES), state % SCORES) && (over < 0 || value > total[over])) over = state; });
       for (let l = 0; l < SCORES; l++) for (let r = 0; r < SCORES; r++) {
-        const state = l * SCORES + r; let best = -Infinity, source = state;
+        const state = l * SCORES + r; let best = -Infinity, source = state; if (!possible(l, r)) { next[state] = -Infinity; from[state] = state; continue; }
         const consider = (other, cost) => { if (total[other] - cost > best) { best = total[other] - cost; source = other; } };
         if (l) consider(state - SCORES, 0);
         if (r) consider(state - 1, 0);
         consider(state, 7); // the same round seen twice
         for (let a = 0; a <= 3 && a <= l; a++) for (let b = 0; a + b <= 3 && b <= r; b++) if (a + b > 1) consider(state - a * SCORES - b, 5 * (a + b - 1)); // unreadable rounds in between
-        if (l + r <= 1) consider(top, 12); // a new map
-        next[state] = best + seen[i](l, r); from[state] = source;
+        // A new map, also when its first rounds could not be read.
+        if (l + r <= 6) { const late = 2.5 * Math.max(0, l + r - 1); consider(top, 12 + late); if (over >= 0) consider(over, 5 + late); }
+        next[state] = best + seen[i](l, r) - (decided(l, r) ? 1.5 : 0); from[state] = source;
       }
       back.push(from); total = next;
     }
@@ -104,10 +109,11 @@
     path.forEach((value, i) => {
       const left = Math.floor(value / SCORES), right = value % SCORES, last = rounds.at(-1), round = { ...starts[i], left, right, map, round: left + right + 1 };
       if (last && last.left === left && last.right === right) { if (round.strength > last.strength) rounds[rounds.length - 1] = round; return; }
-      if (last && round.round <= last.round) round.map = ++map;
+      if (last && (round.round <= last.round || round.left < last.left || round.right < last.right)) round.map = ++map;
       rounds.push(round);
     });
-    return rounds;
+    // The final score stays up for a moment with a short countdown. That is no round, unless somebody played on.
+    return rounds.filter((round, i) => !decided(round.left, round.right) || rounds[i + 1]?.map === round.map || readings.some(entry => entry.timer > BUY && entry.time > round.start && entry.time < round.start + 60));
   };
   // Where the score of one round gives way to the next.
   const scoreChange = (round, next, readings) => {
@@ -119,10 +125,21 @@
     }
     return { side, from: span[at - 1]?.time ?? round.start, to: span[at]?.time ?? next.start };
   };
+  // The last round of a map runs until its scoreboard leaves the screen, not until the next map begins.
+  const mapEnd = (round, start, limit, readings) => {
+    let end = null, won = null, lower = 0; const sum = round.left + round.right;
+    for (const entry of readings) {
+      if (entry.time <= start) continue; if (entry.time >= limit || entry.time - (end ?? start) > 30) break;
+      if (entry.left !== null && entry.right !== null && entry.left + entry.right < sum) { if (++lower > 4) break; continue; } lower = 0;
+      const ahead = (entry.left === round.left + 1 && entry.right === round.right) || (entry.left === round.left && entry.right === round.right + 1); if (ahead) won ??= entry.time; else if (entry.left === round.left && entry.right === round.right) won = null;
+      if (entry.timer !== null || entry.left !== null || entry.right !== null) end = entry.time;
+    }
+    return won ?? end;
+  };
   // Reads the scoreboard across the recording, then goes back over the parts where a
   // round could be hiding. Rounds come only from clocks and scores that were read.
   async function detect({ duration, read, signal, progress = () => {}, partial = () => {}, step = 6 }) {
-    if (!Number.isFinite(duration) || duration <= 0 || duration > 7200) throw new Error('Choose a recording no longer than two hours.');
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 18000) throw new Error('Choose a recording no longer than five hours.');
     const readings = new Map(); let done = 0, planned = 0, shown = 0;
     const look = async times => {
       const fresh = times.filter(time => time >= 0 && time < duration && !readings.has(time)); fresh.forEach(time => readings.set(time, null));
@@ -135,8 +152,7 @@
       const list = usable();
       return rounds.map((item, index) => {
         const next = rounds[index + 1], start = Math.max(0, +item.start.toFixed(2)), limit = next ? next.start : duration;
-        const last = list.filter(entry => entry.time > start && entry.time < limit && (entry.timer !== null || (entry.left === item.left && entry.right === item.right))).at(-1);
-        const end = item.end ?? (next && next.map === item.map ? scoreChange(item, next, list).to : last?.time ?? limit);
+        const end = item.end ?? (next && next.map === item.map ? scoreChange(item, next, list).to : mapEnd(item, start, limit, list) ?? Math.min(limit, start + 100));
         return { id: 'hud-' + index, map: item.map, round: item.round, start, end: +Math.min(duration, Math.max(end, start + 1)).toFixed(2), confidence: 'low', evidence: item.start < 0 ? 'The recording opens during this round.' : 'Start read from the round clock.', confirmed: false };
       });
     };

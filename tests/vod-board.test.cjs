@@ -1,0 +1,73 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const core = require('../js/vod-core.js');
+const minimap = require('../js/vod-minimap.js');
+const fx = require('../js/vod-fx.js');
+const { convert, missing } = require('../js/scen-import.js');
+const art = path.join(__dirname, '..', 'assets', 'valorant', 'board');
+const token = (id, kind, extra) => ({ id, kind, x: 5000, y: 5000, ...extra });
+const board = (tokens = [], extra = {}) => ({ map: 'ascent', tokens, happened: [], ...extra });
+const agent = (id, side, x = 5000, y = 5000, what = 'omen') => token(id, 'agent', { side, what, x, y });
+
+test('every map, agent and ability on the board has its picture', () => {
+  for (const map of core.MAPS.filter(item => !item.own)) { assert.ok(fs.existsSync(path.join(art, `map-${map.id}.webp`)), map.id); assert.ok(map.span > 100 && map.span < 200, map.id); assert.ok(map.sites.length >= 2, map.id); }
+  for (const { id } of core.AGENTS) { assert.ok(fs.existsSync(path.join(art, `agent-${id}.webp`)), id); assert.equal(core.KITS[id].length, id === 'astra' ? 5 : 4, id); core.KITS[id].forEach((ability, i) => { assert.equal(ability.id, `${id}.${i}`); assert.ok(fs.existsSync(path.join(art, `util-${id}-${i}.webp`)), ability.id); const picture = fx.pictureOf(ability); if (picture) assert.ok(fs.existsSync(path.join(art, picture + '.webp')), picture); }); assert.ok(fx.TONES[id], id); }
+  assert.ok(fs.existsSync(path.join(art, 'ICARUS-LICENSE.txt')));
+});
+test('boards are checked completely', () => {
+  const good = board([agent('a', 'me'), agent('b', 'foe', 10, 20, ''), token('c', 'utility', { what: 'omen.1', side: 'team', turn: 270 }), token('d', 'utility', { what: 'cypher.0', side: 'foe', turn: 5, size: 79 }), token('f', 'utility', { what: 'harbor.1', side: 'team', path: [[0, 0], [300, -200], [900, 40]] }), token('e', 'spike')]);
+  assert.deepEqual(core.validateBoard(good), good); const line = id => ({ id, time: 0, tool: 'line', color: 0, size: 2, points: [1, 2, 3, 4] });
+  assert.deepEqual(core.validateBoard({ ...good, happened: [line('one')], whatif: [line('two')] }).happened.map(item => item.id), ['one', 'two']);
+  const bad = [board([], { map: 'nowhere' }), board([agent('a', 'me'), agent('b', 'me')]), board([token('a', 'spike'), token('b', 'spike')]), board([agent('a', 'me'), agent('a', 'foe')]), board([agent('a', 'me', 10001)]), board([agent('a', 'me', 5, 5, 'nobody')]),
+    board([token('a', 'utility', { what: 'omen.1', side: 'team', turn: 360 })]), board([token('a', 'utility', { what: 'omen.1', side: 'team', size: 50 })]), board([token('a', 'utility', { what: 'cypher.0', side: 'team', size: 9999 })]), board([token('a', 'utility', { what: 'harbor.1', side: 'team', path: [[0, 0]] })]), board([token('a', 'utility', { what: 'harbor.1', side: 'team', path: [[0, 0], [1.5, 2]] })]), board(Array.from({ length: 6 }, (_, i) => agent('f' + i, 'foe')))];
+  bad.forEach((value, i) => assert.throws(() => core.validateBoard(value), 'case ' + i));
+});
+test('totals put the most frequent mistake first, across every review', () => {
+  const made = types => ({ mistakes: types.map(type => ({ type })) }), all = core.totals([made(['Dry peek', 'No info']), made(['Dry peek']), made([])]);
+  assert.deepEqual(all.counts[0], ['Dry peek', 2]); assert.equal(all.reviews, 2); assert.equal(all.mistakes, 3);
+});
+test('a tag knows its round, and its map when there is more than one', () => {
+  const rounds = [{ round: 1, map: 1, start: 10, end: 90 }, { round: 2, map: 1, start: 100, end: 190 }, { round: 1, map: 2, start: 600, end: 690 }];
+  assert.equal(core.roundAt(rounds, 5), null); assert.equal(core.roundAt(rounds, 150), rounds[1]); assert.equal(core.roundAt(rounds, 400), null);
+  assert.equal(core.roundName(rounds, rounds[2]), 'Map 2, round 1'); assert.equal(core.roundName(rounds.slice(0, 2), rounds[1]), 'Round 2');
+});
+test('a board turns into a round, and says who had to move', () => {
+  const full = board([agent('a', 'me', 4000, 5200), agent('b', 'foe', 4600, 4100), token('s', 'spike', { x: 4700, y: 4300 })]);
+  assert.ok(missing(board([agent('a', 'me')])).length); assert.equal(convert(board([agent('a', 'me')])), null);
+  const made = convert(full, { span: 142.9, side: 'attack', id: 'x', name: 'Test' }); assert.ok(made.round.me && made.round.foes.length === 1); assert.ok(Array.isArray(made.moved)); assert.ok(core.MAPS.some(map => map.own && map.name === made.mapName));
+});
+test('the minimap is laid onto the right map, at any turn', () => {
+  // Two made up floors. A minimap is one of them, turned around its middle.
+  const G = minimap.GRID, S = 400, ZOOM = 1.158, floors = { one: (x, y) => (x > 20 && x < 100 && y > 24 && y < 44) || (x > 20 && x < 42 && y > 24 && y < 108) || (x > 60 && x < 104 && y > 84 && y < 104), two: (x, y) => (x > 50 && x < 78 && y > 16 && y < 112) || (x > 16 && x < 112 && y > 52 && y < 70) || (x > 90 && x < 112 && y > 52 && y < 100) };
+  const plans = Object.entries(floors).map(([id, inside]) => { const data = new Uint8Array(G * G * 4); for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) if (inside(x, y)) data[(y * G + x) * 4 + 3] = 255; return minimap.planOf(id, data); });
+  for (const [id, inside] of Object.entries(floors)) for (const turn of [0, 1.1, 2.9, 4.6]) {
+    const data = new Uint8Array(S * S * 4), to = (x, y) => { const dx = (x + .5) / S * G - G / 2, dy = (y + .5) / S * G - G / 2, c = Math.cos(turn) * ZOOM, s = Math.sin(turn) * ZOOM; return [G / 2 - .5 + dx * c - dy * s, G / 2 - .5 + dx * s + dy * c]; };
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const grey = inside(...to(x, y)) ? 117 : 20; data.set([grey, grey, grey, 255], (y * S + x) * 4); }
+    const found = minimap.locate(data, S, plans); assert.equal(found?.id, id); const [x, y] = to(260, 150), spot = found.place({ x: 260.5 / S * 10000, y: 150.5 / S * 10000 });
+    assert.ok(Math.hypot(spot.x / 10000 * G - .5 - x, spot.y / 10000 * G - .5 - y) < 1.2, id + ' ' + turn);
+  }
+  assert.equal(minimap.locate(new Uint8Array(S * S * 4), S, plans), null);
+});
+test('the portraits at the top of the screen name who is alive, mirrored on the enemy side', () => {
+  const { HEAD, SLOT } = minimap, paint = seed => { const data = new Uint8Array(HEAD * HEAD * 4); for (let y = 0; y < HEAD; y++) for (let x = 0; x < HEAD; x++) data.set([(x * seed * 7 + y * 3) % 256, (y * seed * 11) % 256, ((x + y) * seed * 5) % 256, Math.hypot(x - 9.5, y - 9.5) < 9 ? 255 : 0], (y * HEAD + x) * 4); return data; };
+  const pictures = { one: paint(1), two: paint(2), three: paint(3) }, heads = Object.entries(pictures).map(([id, data]) => minimap.headOf(id, data));
+  const slot = (data, flip) => { const out = new Uint8Array(SLOT * SLOT * 4).fill(90); for (let y = 0; data && y < HEAD; y++) for (let x = 0; x < HEAD; x++) { const from = (y * HEAD + x) * 4; if (data[from + 3]) out.set(data.slice(from, from + 4), ((y + 4) * SLOT + (flip ? HEAD - 1 - x : x) + 4) * 4); } return out; };
+  for (const [id, data] of Object.entries(pictures)) { assert.equal(minimap.alive(slot(data, false), heads, false), id); assert.equal(minimap.alive(slot(data, true), heads, true), id); }
+  assert.equal(minimap.alive(slot(null), heads, false), ''); assert.equal(minimap.slots({ wide: 1, shape: 16 / 9 }).length, 10);
+});
+test('walls that bend never get longer than in the game', () => {
+  assert.deepEqual(Object.values(core.KITS).flat().filter(ability => ability.bends).map(ability => ability.name).sort(), ['Blaze', 'High Tide']);
+  const long = points => fx.walk(points).at(-1)[2], start = [[0, 0], [700, 0], [1400, 0], [2100, 0]];
+  for (const [index, x, y] of [[1, 700, 500], [2, 1200, -900], [1, 4000, 4000], [3, 9000, 9000], [3, 0, 1500], [2, -3000, 10]]) { const next = fx.bend(start, index, x, y, 2100); assert.equal(next.length, 13); assert.ok(Math.hypot(...next[0]) < 1); assert.ok(long(next) <= 2101, index + ' ' + long(next)); }
+  const bent = fx.bend(start, 1, 700, 500, 2100); assert.ok(Math.hypot(bent[4][0] - 700, bent[4][1] - 500) < 1, 'the handle stays under the pointer');
+  // Dragged slowly, no step may jump or leave a sharp corner.
+  for (const index of [1, 2, 3]) {
+    let last = null; for (let step = 0; step <= 60; step++) {
+      const next = fx.bend(bent, index, 600 + step * 12, 300 + step * 14, 2100); if (last) next.forEach((point, i) => assert.ok(Math.hypot(point[0] - last[i][0], point[1] - last[i][1]) < 90, 'jump at step ' + step + ' of handle ' + index)); last = next;
+      const turns = next.slice(1, -1).map((point, i) => { const one = Math.atan2(point[1] - next[i][1], point[0] - next[i][0]), two = Math.atan2(next[i + 2][1] - point[1], next[i + 2][0] - point[0]); return Math.abs(Math.atan2(Math.sin(two - one), Math.cos(two - one))); }); assert.ok(Math.max(...turns) < 1.2, 'corner of ' + Math.max(...turns).toFixed(2) + ' at step ' + step + ' of handle ' + index);
+    }
+  }
+  assert.equal(fx.knotsOf(Array.from({ length: 9 }, (_, i) => [i * 100, i % 2 * 30])).length, 4);
+});

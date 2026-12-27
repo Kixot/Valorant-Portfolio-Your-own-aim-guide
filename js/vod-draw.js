@@ -7,17 +7,28 @@
   const UNIT = 10000, HOLD = 1.2, FADE = .3, NEAR = .02, MAX_POINTS = 600;
   const WIDTHS = [.0026, .0048, .0085], FONTS = [.02, .03, .044];
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+  // Drawn at twice the size of the screen, so lines stay clean at any angle.
+  const sharp = (w, h) => Math.max(1, Math.min(Math.max(2, devicePixelRatio || 1), 4096 / Math.max(w, h)));
   const strokeWidth = (item, w) => Math.max(1.5, WIDTHS[item.size - 1] * w);
   const fontSize = (size, w) => Math.max(10, FONTS[size - 1] * w);
   const setFont = (ctx, item, w) => { ctx.font = '700 ' + fontSize(item.size, w) + 'px Consolas, "Courier New", monospace'; ctx.textBaseline = 'top'; };
 
+  // A hand shakes and a mouse moves in steps. The stroke is spread out evenly, its wobble averaged away, and its ends kept.
+  const curves = new WeakMap(), STEP = 5, SOFT = [.06, .1, .14, .16, .14, .1, .06].map((k, i, all) => k / all.reduce((a, b) => a + b, 0));
+  const smooth = (item, shape) => {
+    const p = item.points, kept = curves.get(item); if (kept && kept.n === p.length && kept.x === p.at(-2) && kept.y === p.at(-1)) return kept.line;
+    const raw = []; for (let i = 0; i < p.length; i += 2) { const point = [p[i] / 10, p[i + 1] / 10 * shape]; if (!raw.length || Math.hypot(point[0] - raw.at(-1)[0], point[1] - raw.at(-1)[1]) > .3) raw.push(point); }
+    let line = [raw[0]], left = STEP; for (let i = 1; i < raw.length; i++) { let [ax, ay] = raw[i - 1]; const [bx, by] = raw[i]; let far = Math.hypot(bx - ax, by - ay); while (far >= left) { const k = left / far; ax += (bx - ax) * k; ay += (by - ay) * k; line.push([ax, ay]); far -= left; left = STEP; } left -= far; } if (raw.length > 1) line.push(raw.at(-1));
+    if (line.length > 3) for (let round = 0; round < 3; round++) line = line.map((point, i) => { const reach = Math.min(3, i, line.length - 1 - i); if (!reach) return point; let x = 0, y = 0, all = 0; for (let j = -reach; j <= reach; j++) { const k = SOFT[j + 3]; x += line[i + j][0] * k; y += line[i + j][1] * k; all += k; } return [x / all, y / all]; });
+    line = line.map(([x, y]) => [x * 10, y * 10 / shape]); curves.set(item, { n: p.length, x: p.at(-2), y: p.at(-1), line }); return line;
+  };
   const trace = (ctx, item, w, h) => {
     const p = item.points, x = index => p[index * 2] / UNIT * w, y = index => p[index * 2 + 1] / UNIT * h, last = p.length / 2 - 1;
     ctx.beginPath();
     if (item.tool === 'pen') {
-      ctx.moveTo(x(0), y(0));
-      for (let i = 1; i < last; i++) ctx.quadraticCurveTo(x(i), y(i), (x(i) + x(i + 1)) / 2, (y(i) + y(i + 1)) / 2);
-      ctx.lineTo(x(last), y(last));
+      const line = smooth(item, h / w), X = i => line[i][0] / UNIT * w, Y = i => line[i][1] / UNIT * h, end = line.length - 1; ctx.moveTo(X(0), Y(0));
+      for (let i = 1; i < end; i++) ctx.quadraticCurveTo(X(i), Y(i), (X(i) + X(i + 1)) / 2, (Y(i) + Y(i + 1)) / 2);
+      ctx.lineTo(X(end), Y(end));
     } else if (item.tool === 'box') ctx.rect(Math.min(x(0), x(1)), Math.min(y(0), y(1)), Math.abs(x(1) - x(0)), Math.abs(y(1) - y(0)));
     else if (item.tool === 'circle') ctx.ellipse((x(0) + x(1)) / 2, (y(0) + y(1)) / 2, Math.abs(x(1) - x(0)) / 2, Math.abs(y(1) - y(0)) / 2, 0, 0, Math.PI * 2);
     else {
@@ -28,17 +39,14 @@
       }
     }
   };
-  // Every shape gets a dark edge, so white ink still reads on a bright wall.
   const paintItem = (ctx, item, w, h, alpha = 1) => {
-    const width = strokeWidth(item, w), edge = Math.max(2, w * .0022);
+    const width = strokeWidth(item, w);
     ctx.save(); ctx.globalAlpha = alpha; ctx.lineCap = ctx.lineJoin = 'round';
     if (item.tool === 'text') {
       setFont(ctx, item, w); const x = item.points[0] / UNIT * w, y = item.points[1] / UNIT * h;
-      ctx.lineWidth = edge * 2.4; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(item.text, x, y);
       ctx.fillStyle = COLORS[item.color]; ctx.fillText(item.text, x, y);
     } else {
       trace(ctx, item, w, h);
-      ctx.lineWidth = width + edge * 2; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.stroke();
       ctx.lineWidth = width; ctx.strokeStyle = COLORS[item.color]; ctx.stroke();
     }
     ctx.restore();
@@ -48,9 +56,8 @@
     const x = label.x / UNIT * w, y = label.y / UNIT * h, r = Math.max(6, w * .0055), size = Math.max(12, w * .0115), gap = r * 2.6;
     ctx.save(); ctx.font = '700 ' + size + 'px Consolas, "Courier New", monospace'; ctx.textBaseline = 'middle';
     const width = ctx.measureText(label.text).width + size * 1.2, left = x + gap + width > w ? Math.max(0, x - gap - width) : x + gap, top = clamp(y - size, 0, h - size * 2);
-    ctx.fillStyle = 'rgba(0,0,0,.82)'; ctx.fillRect(left, top, width, size * 2); ctx.fillStyle = '#fff'; ctx.fillText(label.text, left + size * .6, top + size);
-    ctx.translate(x, y); ctx.rotate(Math.PI / 4);
-    ctx.lineWidth = r; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.strokeRect(-r, -r, r * 2, r * 2); ctx.lineWidth = r * .4; ctx.strokeStyle = '#fff'; ctx.strokeRect(-r, -r, r * 2, r * 2);
+    ctx.fillStyle = 'rgba(12,12,12,.86)'; ctx.beginPath(); ctx.roundRect(left, top, width, size * 2, size * .7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(label.text, left + size * .6, top + size);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   };
   const toSegment = (px, py, ax, ay, bx, by) => {
@@ -109,7 +116,7 @@
       return group;
     };
     const refresh = force => {
-      const { w, h } = box(), scale = Math.min(2, devicePixelRatio || 1), width = Math.round(w * scale), height = Math.round(h * scale);
+      const { w, h } = box(), scale = sharp(w, h), width = Math.round(w * scale), height = Math.round(h * scale);
       const group = visible(), signature = [width, height, group?.time, group?.alpha, group?.items.length].join();
       if (!force && !live && signature === painted) return;
       painted = signature; options.shown(live ? null : group);
@@ -170,7 +177,7 @@
         const { w, h } = box();
         for (const step of steps) {
           const [x, y] = units(spot(step)), p = live.points;
-          if (Math.hypot((x - p.at(-2)) / UNIT * w, (y - p.at(-1)) / UNIT * h) >= 2) p.push(x, y);
+          if (Math.hypot((x - p.at(-2)) / UNIT * w, (y - p.at(-1)) / UNIT * h) >= 1.2) p.push(x, y);
         }
         if (live.points.length > MAX_POINTS * 2) live.points = live.points.filter((_, index, all) => (index >> 1) % 2 === 0 || index >= all.length - 2);
       } else {

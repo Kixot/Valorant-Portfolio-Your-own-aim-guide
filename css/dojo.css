@@ -51,3 +51,47 @@
   .skin-preview { margin-top: 16px; min-height: 96px; display: flex; align-items: center; justify-content: center; background: #000; border: 1px solid var(--line); padding: 14px; }
   .skin-preview img { max-width: 100%; max-height: 150px; object-fit: contain; }
   .skin-status { margin-top: 10px; font-size: 12.5px; color: var(--muted); min-height: 1.4em; }
+
+/* ---------- finish: the same soft dark surfaces as the VOD board. Where things are does not change here. ---------- */
+.training-page { --edge: rgba(255, 255, 255, .1); --edge-2: rgba(255, 255, 255, .2); --lift: linear-gradient(180deg, #1b1b1b, #121212); --deep: linear-gradient(180deg, #131313, #0b0b0b); }
+.training-page .card, .dojo-expand, .training-page .range-shell { background: var(--deep); border-color: var(--edge); border-radius: 24px; }
+.training-page .card { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.dojo-expand { overflow: hidden; }
+.dojo-expand > .card { background: none; border-radius: 0; }
+.dojo-expand > summary { display: flex; align-items: center; gap: 12px; list-style: none; transition: background .15s; }
+.dojo-expand > summary::-webkit-details-marker { display: none; }
+.dojo-expand > summary::before { content: ''; flex: none; width: 7px; height: 7px; margin: 0 3px 0 2px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s; }
+.dojo-expand[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.dojo-expand > summary:hover { background: rgba(255, 255, 255, .04); }
+.dojo-expand[open] > summary { border-bottom-color: var(--edge); }
+.training-page .rbtn { background: var(--lift); border-color: var(--edge-2); border-radius: 14px; }
+.training-page .rbtn:hover { color: #000; background: #fff; border-color: #fff; }
+.training-page .rbtn--solid { color: #000; background: #fff; border-color: #fff; }
+.training-page .rbtn--solid:hover { color: #fff; background: var(--lift); border-color: rgba(255, 255, 255, .5); }
+.training-page .rbtn--mini, .training-page .dojo-home, .training-page .dojo-back, .drill .rbtn { border-radius: 12px; }
+.launcher-mode, .training-page .mode-btn { background: var(--lift); border-color: var(--edge); border-radius: 16px; transition: color .15s, border-color .15s, background .15s; }
+.launcher-mode:hover, .training-page .mode-btn:hover:not(:disabled) { color: #fff; border-color: rgba(255, 255, 255, .4); }
+.launcher-mode.is-active, .training-page .mode-btn.is-active, .training-page .mode-btn.is-active:hover { color: #000; background: #fff; border-color: #fff; }
+.training-page .opt { background: var(--lift); border-color: var(--edge); border-radius: 13px; }
+.training-page .opt:hover { border-color: rgba(255, 255, 255, .4); }
+.training-page .opt.is-on { background: #fff; border-color: #fff; }
+.dojo-number, .dojo-select, #skinSelect { background: #141414; border-color: var(--edge-2); border-radius: 12px; }
+.plan-item, .session-box, .bench-box, .hint-box, .res-card, .ov-row, .rb-card, .drill { background: var(--lift); border-color: var(--edge); border-radius: 16px; }
+.hint-box { border-style: solid; }
+.bench-table { overflow: hidden; border-color: var(--edge); border-radius: 16px; }
+.bench-table .brow { border-color: var(--edge); }
+.tip { background: var(--lift); border: 1px solid var(--edge); border-radius: 14px; }
+.ov-row .bar, .ov-row .bar i { border-radius: 4px; }
+.skin-preview { background: radial-gradient(70% 110% at 50% 40%, #232323, #0c0c0c); border-color: var(--edge); border-radius: 18px; }
+.xh-preview { border-color: var(--edge-2); border-radius: 14px; }
+.progress-chart { background: #0c0c0c; border-color: var(--edge); border-radius: 16px; }
+.training-page input[type="range"] { border-radius: 2px; }
+.training-page input[type="range"]::-webkit-slider-thumb { clip-path: none; border-radius: 50%; }
+.training-page input[type="range"]::-moz-range-thumb { border-radius: 50%; }
+.hud-chip { background: rgba(14, 14, 14, .86); border-color: var(--edge); border-radius: 12px; }
+.session-banner, .range-note, .lock-pop { border-radius: 10px; }
+.is-paused .ov-vol { background: #141414; border-color: var(--edge-2); border-radius: 12px; }
+.training-page .range-shell:fullscreen { border-radius: 0; }
+.dojo-expand > .set-row, .dojo-expand > .skin-preview, .dojo-expand > .skin-status { margin-left: 22px; margin-right: 22px; }
+.dojo-expand > .skin-status { margin-bottom: 18px; }
+.training-page .copy-btn { background: var(--lift); border-color: var(--edge); border-radius: 14px; }

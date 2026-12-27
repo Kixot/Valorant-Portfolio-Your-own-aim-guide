@@ -19,7 +19,7 @@
   const tidy = raw => {
     const map = core.maps.find(item => item.id === raw?.map), number = Number.isFinite; if (!map || !SITUATIONS[raw.mode]) return null; const place = core.world(map.id), [low, high] = limits(raw.mode), point = item => item && number(item.x) && number(item.z) && stands(place, item.x, item.z) ? { x: item.x, z: item.z, yaw: number(item.yaw) ? turn(item.yaw) : 0 } : null, me = point(raw.me), spot = point(raw.spot), foes = (Array.isArray(raw.foes) ? raw.foes : []).slice(0, MOST).map(point).filter(Boolean);
     if (!me || !spot || !siteAt(place, spot)) return null; const twist = core.TWISTS[raw.twist] && !(core.TWISTS[raw.twist].modes && !core.TWISTS[raw.twist].modes.includes(raw.mode)) ? raw.twist : 'none';
-    return { id: String(raw.id || '').slice(0, 24), name: String(raw.name || '').slice(0, 22), map: map.id, mode: raw.mode, plan: PLANS[raw.mode].some(([id]) => id === raw.plan) ? raw.plan : PLANS[raw.mode][0][0], twist, mood: core.MOODS.includes(raw.mood) ? raw.mood : 'day', time: clamp(Math.round(raw.time) || high, low, high), spot: { x: spot.x, z: spot.z }, me, foes };
+    return { id: String(raw.id || '').slice(0, 24), name: String(raw.name || '').slice(0, 28), map: map.id, mode: raw.mode, plan: PLANS[raw.mode].some(([id]) => id === raw.plan) ? raw.plan : PLANS[raw.mode][0][0], twist, mood: core.MOODS.includes(raw.mood) ? raw.mood : 'day', time: clamp(Math.round(raw.time) || high, low, high), spot: { x: spot.x, z: spot.z }, me, foes };
   };
   // The drawing on the map, as a round the game can play.
   const build = draft => {
@@ -39,6 +39,8 @@
     let draft = null, saved = [], tool = 'foe', chosen = null, act = null, spoken = '', aside = [], job = 0, canvas = null, size = null, rows = null, hint = null, verdict = null, dirty = 0;
     try { const store = JSON.parse(localStorage.getItem(STORE) || 'null'); saved = (Array.isArray(store?.saved) ? store.saved : []).map(tidy).filter(item => item?.id).slice(0, KEEP); draft = tidy(store?.draft); } catch { /* start with a new one */ }
     draft ||= fresh(choice.map === 'random' ? core.maps[0].id : choice.map, 'retake'); chosen = draft.foes[0] || draft.me;
+    // A round sent over from a review in another tab joins the list straight away.
+    addEventListener('storage', event => { if (event.key !== STORE || !event.newValue) return; try { saved = (JSON.parse(event.newValue).saved || []).map(tidy).filter(item => item?.id).slice(0, KEEP); changed(); } catch { /* keep the list as it is */ } });
     const store = () => { try { localStorage.setItem(STORE, JSON.stringify({ draft, saved })); } catch { /* this visit only */ } }, place = () => core.world(draft.map), labels = () => ({ me: 'Me', foe: 'Enemy', spot: SITUATIONS[draft.mode].planted ? 'Charge' : 'Plant spot' });
     const say = (text, more = []) => { spoken = text; aside = more; if (verdict) verdict.replaceChildren(make('b', '', text), ...more.map(line => make('span', '', line))); };
 
@@ -84,7 +86,7 @@
     const keep = () => { const name = draft.name.trim() || 'Round ' + (saved.length + 1), old = saved.findIndex(item => item.id === draft.id); draft.name = name; if (old >= 0) saved[old] = structuredClone(draft); else { if (saved.length >= KEEP) { say('You can keep ' + KEEP + ' rounds. Delete one first.'); return; } draft.id = Date.now().toString(36); saved.push(structuredClone(draft)); } refresh(); store(); changed(); say(old >= 0 ? 'Changes saved.' : 'Saved as ' + name + '.'); job++; };
     const refresh = () => {
       if (!rows) return; const focus = document.activeElement?.dataset?.key, [low, high] = limits(draft.mode), name = make('input', 'own__name'), slider = make('input'), shown = make('output', '', draft.time + ' s'), mine = saved.some(item => item.id === draft.id);
-      name.type = 'text'; name.maxLength = 22; name.placeholder = 'Name this round'; name.value = draft.name; name.dataset.key = 'name'; name.setAttribute('aria-label', 'Name'); name.addEventListener('input', () => { draft.name = name.value; store(); }); name.addEventListener('keydown', event => { if (event.key === 'Enter') keep(); });
+      name.type = 'text'; name.maxLength = 28; name.placeholder = 'Name this round'; name.value = draft.name; name.dataset.key = 'name'; name.setAttribute('aria-label', 'Name'); name.addEventListener('input', () => { draft.name = name.value; store(); }); name.addEventListener('keydown', event => { if (event.key === 'Enter') keep(); });
       Object.assign(slider, { type: 'range', min: low, max: high, value: draft.time }); slider.dataset.key = 'time'; slider.setAttribute('aria-label', 'Time in seconds'); slider.addEventListener('input', () => { draft.time = Number(slider.value); shown.textContent = draft.time + ' s'; }); slider.addEventListener('change', touched);
       const top = make('div', 'own__save'), save = make('button', 'chip chip--look', mine ? 'Save changes' : 'Save'), clock = make('div', 'own__time'); save.type = 'button'; save.dataset.key = 'save'; save.addEventListener('click', keep); top.append(name, save); clock.append(slider, shown);
       const list = chips(saved.map(item => [item.id, item.name]), draft.id, id => open(saved.find(item => item.id === id)), 'saved-'); if (!saved.length) list.append(make('span', 'quiet', 'None yet')); const extra = make('div', 'own__links'); extra.append(link('New round', () => { const next = fresh(draft.map, draft.mode, clamp(draft.foes.length, 1, MOST)); if (next) open(next); }, 'new'), link('Delete', () => { saved = saved.filter(item => item.id !== draft.id); draft.id = ''; refresh(); touched(); }, 'delete', !mine));
@@ -100,5 +102,5 @@
     const stop = () => { job++; clearTimeout(dirty); }, name = () => saved.find(item => item.id === draft.id)?.name || (saved.length ? saved.length + ' saved' : 'Make one');
     return { view, stop, name, round: () => { stop(); return draft.foes.length ? build(draft) : null; }, get draft() { return draft; } };
   };
-  const api = { create, fresh, tidy, build, notes, trial, limits, PLANS, SITUATIONS, MOST }; if (node) module.exports = api; else scope.KixotScenMake = api;
+  const api = { create, fresh, tidy, build, notes, trial, limits, PLANS, SITUATIONS, MOST, KEEP, STORE }; if (node) module.exports = api; else scope.KixotScenMake = api;
 })(globalThis);

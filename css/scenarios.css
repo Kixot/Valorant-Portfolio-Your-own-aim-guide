@@ -109,3 +109,18 @@
 .hud__blind { top: 27%; }
 @media (max-width: 900px) { .card[data-kind="won"] .card__cols, .card[data-kind="lost"] .card__cols { grid-template-columns: 1fr; } }
 @media (max-width: 900px) { .lobby__hero { height: 240px; } .tile--agent img { top: 0; height: 190%; } .tile--agent .tile__text b { font-size: 13px; } .tile--agent .tile__text small { font-size: 10.5px; } .lobby__tray .kitview { flex: none; height: auto; min-height: 0; grid-template-rows: auto; } .lobby__tray .util { min-height: 70px; } .lobby__tray .binds__list { flex: none; grid-template-rows: none; grid-auto-rows: 58px; } .lobby__tray { padding: 12px; } }
+
+/* ---------- finish: the same soft dark surfaces as the VOD board. Where things are does not change here. ---------- */
+.scen-page { --edge: rgba(255, 255, 255, .13); --edge-2: rgba(255, 255, 255, .22); --lift: linear-gradient(180deg, #1b1b1b, #121212); }
+.scen-page .dojo-home { background: var(--lift); border-color: var(--edge-2); border-radius: 12px; } .scen-page .dojo-home:hover { background: #fff; }
+.tab { border-radius: 14px; }
+.lobby__tray { background: linear-gradient(180deg, rgba(20, 20, 20, .92), rgba(9, 9, 9, .92)); border-radius: 26px; }
+.go { border-radius: 16px; } .go--quiet { background: rgba(22, 22, 22, .9); border-color: var(--edge-2); }
+.chip { background: var(--lift); border-radius: 11px; } .chip--look { border-color: rgba(255, 255, 255, .6); } .chip--color { background: var(--dot); border-radius: 50%; }
+.tile { border-radius: 16px; } .util, .kitview__film { border-radius: 16px; } .util { background: var(--lift); }
+.scen-page kbd { border-color: rgba(127, 127, 127, .7); border-radius: 7px; }
+.cross__view { border-radius: 18px; }
+.card__box { border-radius: 24px; } .card__actions .rbtn, .tour .rbtn { border-radius: 14px; }
+.hud__prompt, .hud__note { border-radius: 12px; } .hud__work { border-radius: 7px; overflow: hidden; } .hud__kit > div { border-radius: 14px; }
+.binds__key { background: var(--lift); border-radius: 13px; } .binds__key.is-waiting { background: #fff; }
+.own__map { background: #050505; border-radius: 18px; } .own__check { border-radius: 14px; } .own__name, .dial input[type="number"] { background: #141414; border-radius: 12px; }

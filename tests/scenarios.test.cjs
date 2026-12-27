@@ -87,7 +87,7 @@ test('your own round: every map and situation starts from a layout that builds, 
 });
 test('a damaged save is refused or repaired, never played as it is', () => {
   const make = require('../js/scen-make.js'), good = make.fresh('stepwell', 'retake', 2, 3); for (const bad of [null, 5, 'x', {}, { ...good, map: 'nowhere' }, { ...good, mode: 'x' }, { ...good, me: null }, { ...good, me: { x: -4, z: 2, yaw: 0 } }, { ...good, spot: { x: good.me.x, z: good.me.z } }]) assert.equal(make.tidy(bad), null);
-  const fixed = make.tidy({ ...good, time: 9999, twist: 'nope', plan: 'rush', mood: 'x', name: 'n'.repeat(90), foes: [...Array(9).fill(good.foes[0]), { x: NaN }] }); assert.deepEqual([fixed.time, fixed.twist, fixed.plan, fixed.mood, fixed.name.length, fixed.foes.length], [core.FUSE, 'none', 'stay', 'day', 22, 5]);
+  const fixed = make.tidy({ ...good, time: 9999, twist: 'nope', plan: 'rush', mood: 'x', name: 'n'.repeat(90), foes: [...Array(9).fill(good.foes[0]), { x: NaN }] }); assert.deepEqual([fixed.time, fixed.twist, fixed.plan, fixed.mood, fixed.name.length, fixed.foes.length], [core.FUSE, 'none', 'stay', 'day', 28, 5]);
 });
 test('a shot at the head lands while they plant or defuse, and one rifle bullet ends it', () => {
   for (const map of core.maps) for (const planted of [false, true]) {

@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const core = window.KixotVodCore, ink = window.KixotVodDraw;
+  const core = window.KixotVodCore, ink = window.KixotVodDraw, minimap = window.KixotMinimap;
   const $ = id => document.getElementById(id);
   const prefix = 'kixot_vod_v1:', activeKey = 'kixot_vod_active_v1', prefsKey = 'kixot_vod_prefs_v1';
   const confirmAction = text => window.KixotCursor ? window.KixotCursor.withNativeCursor(() => window.confirm(text)) : window.confirm(text);
@@ -10,6 +10,7 @@
   let analysisTask = null, foundSoFar = null, tool = 'pointer', panel = null, playAfterTag = false, frameLength = 1 / 30, statusTimer = 0;
   let menu = null, mouseAt = null, swallow = false, quiet = false, pinFrom = null, pinKept = new Set(), pinned = null, justTagged = null, held = null, dragged = false;
   let past = [], future = [], editing = false;
+  let boardFor = null, scopeAll = false; const only = new Set();
   const analysisTried = new Set();
   const each = (selector, action) => document.querySelectorAll(selector).forEach(action);
   const message = text => {
@@ -26,13 +27,14 @@
   const analytics = (event, params = {}) => window.KixotAnalytics?.track(event, { video_source: current?.source.type, ...params });
   const typing = node => !!node?.closest?.('input:not([type="range"]):not([type="radio"]), textarea, select, [contenteditable="true"]');
 
-  const prefs = { color: 0, size: 2, volume: 60, muted: false, keys: true };
+  const prefs = { color: 0, size: 2, volume: 60, muted: false, keys: true, map: 'ascent', kit: 'omen', side: 'attack', planted: false };
   try {
     const saved = JSON.parse(localStorage.getItem(prefsKey) || 'null');
     if (Number.isInteger(saved?.color) && core.COLORS[saved.color]) prefs.color = saved.color;
     if ([1, 2, 3].includes(saved?.size)) prefs.size = saved.size;
     if (Number.isFinite(saved?.volume)) prefs.volume = Math.min(100, Math.max(0, Math.round(saved.volume)));
     prefs.muted = saved?.muted === true; prefs.keys = saved?.keys !== false;
+    if (core.MAPS.some(map => map.id === saved?.map)) prefs.map = saved.map; if (typeof saved?.kit === 'string' && Object.hasOwn(core.KITS, saved.kit)) prefs.kit = saved.kit; if (saved?.side === 'defend') prefs.side = 'defend'; prefs.planted = saved?.planted === true;
   } catch { /* Keep the defaults when storage is unavailable or damaged. */ }
   const savePrefs = () => { try { localStorage.setItem(prefsKey, JSON.stringify(prefs)); } catch { /* this visit only */ } };
 
@@ -78,15 +80,15 @@
     change: (next, time) => changeDrawings(next, time)
   });
   const jumped = () => { layer.jumped(); pinFrom = justTagged = null; pinKept.clear(); };
-  // Drawings and mistakes share one undo list. Both are replaced, never changed in place.
-  const snapshot = time => ({ drawings: current.drawings, mistakes: current.mistakes, time });
+  // Drawings, mistakes and boards share one undo list. All are replaced, never changed in place.
+  const snapshot = time => ({ drawings: current.drawings, mistakes: current.mistakes, boards: current.boards, time });
   const remember = time => { past.push(snapshot(time)); if (past.length > 100) past.shift(); future = []; };
   const changeDrawings = (next, time) => {
     remember(time); current.drawings = next; if (save()) message('Drawing saved at ' + core.stamp(time ?? local.currentTime) + '.'); layer.refresh(true);
   };
   const travel = (from, to) => {
     const step = from.pop(); if (!step || !current) return;
-    to.push(snapshot(step.time)); current.drawings = step.drawings; current.mistakes = step.mistakes;
+    to.push(snapshot(step.time)); current.drawings = step.drawings; current.mistakes = step.mistakes; current.boards = step.boards;
     // Show the frame that changed, so an undo is never invisible.
     if (loaded && step.time !== undefined && Math.abs(local.currentTime - step.time) > .02) { adapter.pause(); adapter.seek(step.time); }
     save(); layer.refresh(true);
@@ -122,7 +124,7 @@
     layer.refresh(); renderPins();
     const round = loaded ? sortedRounds().filter(item => item.start <= time + .05).at(-1) : null, id = round && time <= round.end + 40 ? round.id : null;
     if (id !== shownRound) {
-      shownRound = id; $('roundNow').textContent = id ? 'Round ' + round.round : '';
+      shownRound = id; $('roundNow').textContent = id ? nameRound(round) : '';
       each('#studio [data-round]', node => node.classList.toggle('is-now', node.dataset.round === id));
       if (id && !local.paused) document.querySelector('#detectedRoundList .is-now')?.scrollIntoView({ block: 'nearest' });
     }
@@ -194,18 +196,16 @@
     $('studioPanel').hidden = !next; studio.classList.toggle('has-panel', !!next); fit();
   };
   const syncInk = () => {
-    layer.setStyle(prefs); $('inkColors').style.setProperty('--ink', core.COLORS[prefs.color]);
+    layer.setStyle(prefs); $('inkSizes').style.setProperty('--ink', core.COLORS[prefs.color]);
     [...$('inkColors').children].forEach((node, index) => node.setAttribute('aria-pressed', String(index === prefs.color)));
     [...$('inkSizes').children].forEach((node, index) => node.setAttribute('aria-pressed', String(index + 1 === prefs.size)));
   };
-  ['White', 'Red', 'Yellow', 'Green', 'Blue'].forEach((label, index) => {
-    const node = button(undefined, () => { prefs.color = index; syncInk(); savePrefs(); }, 'ink-btn'), dot = element('i');
-    dot.style.setProperty('--ink', core.COLORS[index]); node.title = label; node.setAttribute('aria-label', label); node.appendChild(dot); $('inkColors').appendChild(node);
-  });
-  ['Thin', 'Medium', 'Thick'].forEach((label, index) => {
-    const node = button(undefined, () => { prefs.size = index + 1; syncInk(); savePrefs(); }, 'ink-btn'), dot = element('i');
-    dot.style.width = dot.style.height = 4 + index * 4 + 'px'; node.title = label; node.setAttribute('aria-label', label); node.appendChild(dot); $('inkSizes').appendChild(node);
-  });
+  const inkButtons = (colors, sizes, changed) => {
+    const add = (host, label, pick) => { const node = button(undefined, () => { pick(); changed(); }, 'ink-btn'), dot = element('i'); node.title = label; node.setAttribute('aria-label', label); node.appendChild(dot); host.appendChild(node); return dot; };
+    ['White', 'Red', 'Yellow', 'Green', 'Blue'].forEach((label, index) => add(colors, label, () => { prefs.color = index; }).style.setProperty('--ink', core.COLORS[index]));
+    ['Thin', 'Medium', 'Thick'].forEach((label, index) => { add(sizes, label, () => { prefs.size = index + 1; }).style.height = 2 + index * 2.5 + 'px'; });
+  };
+  inkButtons($('inkColors'), $('inkSizes'), () => { syncInk(); savePrefs(); });
 
   const outside = [...document.querySelectorAll('body > header, body > main, body > footer')];
   const openStudio = () => {
@@ -221,7 +221,7 @@
     render(); message(''); $('localFile').focus({ preventScroll: true });
   };
   const syncControls = () => {
-    ['tagMistake', 'playToggle', 'back5', 'next5', 'frameBack', 'frameNext', 'seekBar', 'saveFrame', 'inkSave'].forEach(id => { $(id).disabled = !loaded; });
+    ['tagMistake', 'boardNow', 'playToggle', 'back5', 'next5', 'frameBack', 'frameNext', 'seekBar', 'saveFrame', 'inkSave'].forEach(id => { $(id).disabled = !loaded; });
     each('[data-tool]:not([data-tool="pointer"])', node => { node.disabled = !loaded; });
     const rounds = !!sortedRounds().length; $('prevRound').disabled = $('nextRound').disabled = !loaded || !rounds;
     $('inkUndo').disabled = !past.length; $('inkRedo').disabled = !future.length;
@@ -272,7 +272,7 @@
     local.onloadeddata = ready;
     local.onloadedmetadata = ready;
     local.onerror = () => { if (expected === token) { loaded = false; stopAnalysis(); syncControls(); local.hidden = true; empty('This file could not play. Try an MP4 or WebM supported by your browser.', true); } };
-    try { objectUrl = URL.createObjectURL(selected); local.src = objectUrl; }
+    try { objectUrl = URL.createObjectURL(selected); local.src = objectUrl; lastMap = ''; crewSeen = []; }
     catch { empty('This browser could not open the file. Choose it again or try another browser.', true); return; }
     message(wanted ? 'That is a different file, so it opened as its own review.' : 'Loading your video.');
   };
@@ -301,17 +301,18 @@
     return value;
   };
   const clock = value => { const whole = core.stamp(value), part = Math.round((value - Math.floor(value)) * 1000); return part && part < 1000 ? whole + '.' + String(part).padStart(3, '0') : whole; };
+  const roundOf = time => core.roundAt(current?.detectedRounds, time), nameRound = (round, short) => core.roundName(current.detectedRounds, round, short);
   const tagsBetween = (start, end) => [...current.mistakes, ...current.rounds].filter(item => item.time >= start && item.time < end).length;
   const renderDetectedRounds = () => {
     const host = $('detectedRoundList'), list = sortedRounds(); host.replaceChildren(); shownRound = null;
     if (!list.length) { if (!analysisTask) host.appendChild(element('li', 'No rounds found yet.', 'panel-empty')); return; }
     const maps = new Set(list.map(item => item.map)).size > 1; let map = null;
     list.forEach((item, index) => {
-      if (maps && item.map !== map) { map = item.map; host.appendChild(element('li', 'Map ' + map, 'map-name')); }
+      if (maps && item.map !== map) { map = item.map; const head = element('li', undefined, 'map-name'), count = list.filter(other => other.map === map).length; head.append(element('b', 'Map ' + map), element('span', count + (count === 1 ? ' round' : ' rounds'))); host.appendChild(head); }
       const row = element('li'), line = element('div', undefined, 'row'), tools = element('div', undefined, 'row__tools'); row.dataset.round = item.id;
       const go = button(undefined, () => adapter.seek(item.start), 'row__go'), count = tagsBetween(item.start, list[index + 1]?.start ?? Infinity);
       go.append(element('b', String(item.round)), element('time', core.stamp(item.start)), element('small', count ? count + (count === 1 ? ' tag' : ' tags') : ''));
-      go.title = 'Round ' + item.round + ', ' + core.stamp(item.start) + ' to ' + core.stamp(item.end) + '. ' + item.evidence; go.setAttribute('aria-label', 'Jump to round ' + item.round + ' at ' + core.stamp(item.start));
+      go.title = nameRound(item) + ', ' + core.stamp(item.start) + ' to ' + core.stamp(item.end) + '. ' + item.evidence; go.setAttribute('aria-label', 'Jump to ' + nameRound(item).toLowerCase() + ' at ' + core.stamp(item.start));
       if (!foundSoFar) tools.append(iconButton('pen', 'Edit round ' + item.round, () => {
         const start = input(clock(item.start)), end = input(clock(item.end));
         editForm(row, [field('Round ' + item.round + ' starts', start), field('Ends', end)], () => {
@@ -328,12 +329,14 @@
   const entries = () => [
     ...current.mistakes.map(item => ({ kind: 'mistake', icon: 'flag', time: item.time, title: item.type, note: item.note, item })),
     ...current.rounds.map(item => ({ kind: 'point', icon: 'point', time: item.time, title: item.label, item })),
+    ...(current.boards || []).map(item => ({ kind: 'board', icon: 'board', time: item.time, title: 'Board', item })),
     ...ink.groups(current.drawings).map(group => ({ kind: 'drawing', icon: 'pen', time: group.time, title: 'Drawing', items: group.items }))
   ].sort((a, b) => a.time - b.time);
   const jumpTo = time => { adapter.pause(); return adapter.seek(time); };
   const remove = entry => {
     if (entry.kind === 'drawing') { changeDrawings(current.drawings.filter(item => !entry.items.includes(item)), entry.time); message('Drawing deleted. Undo brings it back.'); return; }
     if (entry.kind === 'mistake') { removeTag(entry.item); return; }
+    if (entry.kind === 'board') { remember(entry.time); current.boards = current.boards.filter(item => item.id !== entry.item.id); save(); message('Board deleted. Undo brings it back.'); return; }
     current.rounds.splice(current.rounds.indexOf(entry.item), 1); save(); message('Deleted.');
   };
   const editTag = (entry, row) => {
@@ -346,20 +349,32 @@
     const own = isOwn(item.type), type = own ? input(item.type) : element('select'), note = element('textarea'); if (own) type.maxLength = 120; else { core.TYPES.forEach(value => type.appendChild(new Option(value, value))); type.value = item.type; } note.value = item.note; note.maxLength = 1000; note.rows = 2;
     editForm(row, [field('Time', time), field('Mistake', type), field('Note', note)], () => { const value = readTime(time); if (value === null || !type.value.trim()) return false; changeTag(item, { time: value, type: flat(type.value), note: note.value }); });
   };
+  const ICONS = ['crosshair', 'peek', 'trade', 'rotate', 'utility', 'commit', 'economy', 'info'], iconOf = type => { const index = core.TYPES.indexOf(type); return index < 0 ? 'flag' : 'm-' + ICONS[index]; };
+  // The chips narrow the list to the mistakes picked. Nothing picked shows everything.
+  const renderFilters = () => {
+    const host = $('tagFilters'), counts = core.counts(current.mistakes).filter(([, count]) => count); host.hidden = counts.length < 2; [...only].forEach(type => { if (!counts.some(([name]) => name === type)) only.delete(type); }); if (host.hidden) only.clear();
+    const chip = (text, count, on, action) => { const node = button(undefined, () => { action(); renderTags(); }, 'chip'); node.append(element('span', text), element('small', String(count))); node.setAttribute('aria-pressed', String(on)); return node; };
+    host.replaceChildren(chip('All', entries().length, !only.size, () => only.clear()), ...counts.map(([type, count]) => chip(type, count, only.has(type), () => { if (!only.delete(type)) only.add(type); })));
+  };
   const renderTags = () => {
-    const host = $('tagList'), list = entries(); host.replaceChildren();
+    renderFilters(); const host = $('tagList'), list = entries().filter(entry => !only.size || (entry.kind === 'mistake' && only.has(entry.title))); host.replaceChildren();
     if (!list.length) { host.appendChild(element('li', matchMedia('(hover: none)').matches ? 'Nothing tagged yet. Tap mistake, then the spot on the video.' : 'Nothing tagged yet. Right-click the video to tag a mistake.', 'panel-empty')); return; }
     list.forEach(entry => {
       const row = element('li'), line = element('div', undefined, 'row'), tools = element('div', undefined, 'row__tools'), what = entry.title + ' at ' + core.stamp(entry.time); row.dataset.kind = entry.kind;
-      const go = button(undefined, () => jumpTo(entry.time), 'row__go'); go.append(icon(entry.icon), element('time', core.stamp(entry.time)), element('b', entry.title)); go.setAttribute('aria-label', 'Jump to ' + what);
-      if (entry.kind !== 'drawing') tools.append(iconButton('pen', 'Edit ' + what, () => editTag(entry, row)));
+      const go = button(undefined, () => { if (entry.kind === 'board') openBoard({ moment: entry.item }); else jumpTo(entry.time); }, 'row__go'), round = roundOf(entry.time), where = element('span', undefined, 'row__where'); if (round) { const pill = element('em', nameRound(round, true)); pill.title = nameRound(round); where.append(pill); } where.append(element('time', core.stamp(entry.time)));
+      go.append(icon(entry.kind === 'mistake' ? iconOf(entry.title) : entry.icon), element('b', entry.title), where); go.setAttribute('aria-label', (entry.kind === 'board' ? 'Open the board at ' + core.stamp(entry.time) : 'Jump to ' + what) + (round ? ', ' + nameRound(round).toLowerCase() : ''));
+      if (entry.kind === 'mistake') { const node = iconButton('board', (entry.item.board ? 'Open the board for ' : 'Make a board for ') + what, () => openBoard({ mistake: entry.item })); node.classList.toggle('has-board', !!entry.item.board); tools.append(node); }
+      if (entry.kind === 'mistake' || entry.kind === 'point') tools.append(iconButton('pen', 'Edit ' + what, () => editTag(entry, row)));
       tools.append(iconButton('trash', 'Delete ' + what, () => remove(entry))); line.append(go, tools); row.appendChild(line);
       if (entry.note) row.appendChild(element('p', entry.note, 'row__note'));
       host.appendChild(row);
     });
   };
   const renderCounts = () => {
-    const counts = core.counts(current.mistakes).filter(([, count]) => count).sort((a, b) => b[1] - a[1]);
+    const all = core.totals([...reviews.values()]), [top] = all.counts; $('mostMade').hidden = !top;
+    if (top) { $('mostMade').querySelector('b').textContent = top[0]; $('mostMade').querySelector('p').textContent = top[1] + (top[1] === 1 ? ' time' : ' times') + ' in ' + all.reviews + (all.reviews === 1 ? ' review' : ' reviews'); }
+    $('countScope').hidden = reviews.size < 2; if (reviews.size < 2) scopeAll = false; [...$('countScope').children].forEach(node => node.setAttribute('aria-pressed', String((node.dataset.scope === 'all') === scopeAll)));
+    const counts = scopeAll ? all.counts : core.counts(current.mistakes).filter(([, count]) => count).sort((a, b) => b[1] - a[1]);
     $('mistakeCounts').replaceChildren(...counts.map(([type, count]) => { const row = element('li'), bar = element('i'); bar.style.setProperty('--share', count / counts[0][1] * 100 + '%'); row.append(element('span', type), element('span', String(count)), bar); return row; }));
     if (!counts.length) $('mistakeCounts').appendChild(element('li', 'No mistakes tagged yet.', 'panel-empty'));
   };
@@ -367,9 +382,10 @@
     const host = $('trackMarks'), duration = adapter.duration(); host.replaceChildren(); if (!current || !(duration > 0)) return;
     const width = host.clientWidth; let lastNumber = -99;
     const mark = (time, className, label, action) => { const node = button(undefined, action, 'mark ' + className); node.style.left = Math.min(100, time / duration * 100) + '%'; node.title = label; node.tabIndex = -1; host.appendChild(node); return node; };
+    const several = new Set(current.detectedRounds.map(item => item.map)).size > 1; let onMap = null;
     sortedRounds().forEach(item => {
-      const node = mark(item.start, 'mark--round', 'Round ' + item.round + ', ' + core.stamp(item.start), () => adapter.seek(item.start)), x = item.start / duration * width;
-      node.textContent = item.round; node.dataset.round = item.id; if (x - lastNumber < 17) node.classList.add('is-bare'); else lastNumber = x;
+      const opens = several && item.map !== onMap; onMap = item.map; const node = mark(item.start, 'mark--round', nameRound(item) + ', ' + core.stamp(item.start), () => adapter.seek(item.start)), x = item.start / duration * width;
+      node.textContent = item.round; node.dataset.round = item.id; if (opens) { node.classList.add('mark--map'); node.textContent = 'Map ' + item.map; lastNumber = x + 14; } else if (x - lastNumber < 17) node.classList.add('is-bare'); else lastNumber = x;
       node.classList.toggle('is-now', item.id === shownRound);
     });
     entries().forEach(entry => mark(entry.time, 'mark--tag mark--' + entry.kind, entry.title + ', ' + core.stamp(entry.time), () => jumpTo(entry.time)));
@@ -377,8 +393,9 @@
   const renderSaved = () => {
     const list = [...reviews.values()].sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated)); $('vodSaved').hidden = !list.length;
     $('savedReviews').replaceChildren(...list.map(review => {
-      const row = element('li', undefined, 'vod-saved-row'), open = button(undefined, () => select(review.source), 'vod-open-review'), parts = [[review.detectedRounds.length, 'round'], [review.mistakes.length, 'mistake'], [review.rounds.length, 'point'], [ink.groups(review.drawings).length, 'drawing']];
-      open.append(element('span', name(review)), element('small', parts.filter(([count]) => count).map(([count, word]) => count + ' ' + word + (count === 1 ? '' : 's')).join(', ') || 'no tags yet'));
+      const row = element('li', undefined, 'vod-saved-row'), open = button(undefined, () => select(review.source), 'vod-open-review'), parts = [[review.detectedRounds.length, 'round'], [review.mistakes.length, 'mistake'], [review.mistakes.filter(item => item.board).length + (review.boards?.length || 0), 'board'], [review.rounds.length, 'point'], [ink.groups(review.drawings).length, 'drawing']];
+      const tile = element('span', undefined, 'vod-open-review__tile'); tile.append(icon('film'));
+      open.append(tile, element('span', name(review)), element('small', parts.filter(([count]) => count).map(([count, word]) => count + ' ' + word + (count === 1 ? '' : 's')).join(', ') || 'no tags yet'));
       row.append(open, element('span', new Date(review.updated).toLocaleDateString(), 'vod-saved-date'), button('Delete', () => deleteSaved(review), 'rbtn vod-mini')); return row;
     }));
   };
@@ -435,8 +452,8 @@
         // A time you fixed by hand beats a scanned one.
         current.detectedRounds = automatic ? validated.map(item => { const mine = before.find(other => other.confirmed && other.map === item.map && other.round === item.round); return mine ? { ...item, start: mine.start, end: mine.end, confirmed: true } : item; }) : validated; save();
       }
-      const missed = validated.flatMap((item, index) => { const last = validated[index - 1]; return last && last.map === item.map ? Array.from({ length: Math.max(0, item.round - last.round - 1) }, (_, i) => last.round + 1 + i) : []; });
-      $('roundAnalysisStatus').textContent = validated.length ? validated.length + (validated.length === 1 ? ' round' : ' rounds') + ' found.' + (missed.length ? ' Could not read round ' + missed.join(', ') + '.' : '') + ' Click one to jump to it, or fix its time with the pencil.' : 'No rounds found. If this video has rounds, adjust the HUD boxes below, then scan again.';
+      const missed = validated.flatMap((item, index) => { const last = validated[index - 1]; return last && last.map === item.map ? Array.from({ length: Math.max(0, item.round - last.round - 1) }, (_, i) => core.roundName(validated, { map: item.map, round: last.round + 1 + i }).toLowerCase()) : []; }), maps = new Set(validated.map(item => item.map)).size;
+      $('roundAnalysisStatus').textContent = validated.length ? validated.length + (validated.length === 1 ? ' round' : ' rounds') + (maps > 1 ? ' on ' + maps + ' maps' : '') + ' found.' + (missed.length ? ' Could not read ' + missed.join('; ') + '.' : '') + ' Click one to jump to it, or fix its time with the pencil.' : 'No rounds found. If this video has rounds, adjust the HUD boxes below, then scan again.';
     } catch (error) {
       if (expected === token && error.name !== 'AbortError') $('roundAnalysisStatus').textContent = error.message;
     } finally {
@@ -506,7 +523,8 @@
   const syncMenu = () => { $('tagSave').disabled = (!menu?.item || isOwn(menu.item.type)) && !tagNote.value.trim(); };
   const fillMenu = () => {
     const { item, made } = menu;
-    $('tagWhen').textContent = (item && !made ? 'Change tag at ' : 'Mistake at ') + core.stamp(menu.time); $('tagDelete').hidden = !item;
+    const round = roundOf(menu.time); $('tagWhen').textContent = (round ? nameRound(round) + ', ' : 'Mistake at ') + core.stamp(menu.time); $('tagDelete').hidden = !item;
+    $('tagBoard').hidden = !item; if (item) $('tagBoard').lastChild.textContent = item.board ? 'Open board' : 'Board';
     tagNote.placeholder = !item || isOwn(item.type) ? 'or type your own' : 'add a note (optional)';
     [...$('tagTypes').children].forEach((node, index) => node.setAttribute('aria-pressed', String(core.TYPES[index] === item?.type)));
     syncMenu(); renderPins();
@@ -550,7 +568,7 @@
   const saveTyped = () => { if (tagNote.value.trim() || (menu?.item && !isOwn(menu.item.type))) saveTag(); else closeMenu(); };
   const leaveMenu = () => { if (menu?.made) saveTyped(); else closeMenu(); };
   core.TYPES.forEach((type, index) => {
-    const node = button(undefined, () => saveTag(type), 'tag-type'), number = element('kbd', String(index + 1)); number.setAttribute('aria-hidden', 'true'); node.append(element('span', type), number); $('tagTypes').appendChild(node);
+    const node = button(undefined, () => saveTag(type), 'tag-type'), number = element('kbd', String(index + 1)); number.setAttribute('aria-hidden', 'true'); node.append(icon(iconOf(type)), element('span', type), number); $('tagTypes').appendChild(node);
   });
   // The box can be dragged by any part of it, and a tag by its marker or its words.
   // A few pixels of slack keep an ordinary click a click.
@@ -639,6 +657,61 @@
     setTool('tag'); holdVideo();
   });
 
+  /* ---------- the board ---------- */
+  // Everyone is read from the minimap of the very frame the board belongs to, and that minimap becomes its map.
+  let lastMap = '', crewSeen = []; const NEARBY = [.2, -.2, .5, -.5, 1, -1, 1.7, -1.7, 2.6, -2.6, 4, -4, 6, -6, 9, -9];
+  const showFrame = async time => { if (Math.abs(local.currentTime - time) < .001 && !local.seeking) return; await new Promise(done => { const stop = setTimeout(done, 4000); local.addEventListener('seeked', () => { clearTimeout(stop); requestAnimationFrame(() => requestAnimationFrame(done)); }, { once: true }); adapter.seek(time); }); };
+  // The reading runs in a worker. Without one it runs here, as it is only a second or two.
+  let reader = null, stuck = false, asked = 0; const waiting = new Map(), readerFor = () => {
+    if (stuck) return null; if (reader || typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') return reader; reader = new Worker('js/vod-reader.js');
+    reader.addEventListener('message', ({ data: { id, found, failed } }) => { const wait = waiting.get(id); waiting.delete(id); if (failed) wait?.fail(new Error(failed)); else wait?.done(found); });
+    reader.addEventListener('error', () => { const all = [...waiting.values()]; waiting.clear(); reader?.terminate(); reader = null; all.forEach(wait => wait.fail(new Error('reader'))); }); return reader;
+  };
+  const askReader = (message, moved = []) => new Promise((done, fail) => { const id = ++asked; waiting.set(id, { done, fail }); reader.postMessage({ id, ...message }, moved); });
+  // `early` gets the reading of the moment itself, while covered teammates are still looked for around it.
+  const captureMinimap = async (hint = '', early) => {
+    let away = null;
+    if (!loaded || !boardFor) return null; const { time } = boardFor, visit = boardFor, base = 'assets/valorant/board/';
+    try {
+      away = readerFor(); const pictures = away || await minimap.load(base, core.MAPS.filter(map => !map.own).map(map => map.id), core.AGENTS.map(agent => agent.id)); if (!pictures) return null;
+      const canvas = element('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true }), spans = Object.fromEntries(core.MAPS.filter(map => map.span).map(map => [map.id, map.span]));
+      const readAt = async at => {
+        await showFrame(at); const { videoWidth: width, videoHeight: height } = local; if (!width || local.readyState < 2 || boardFor !== visit) return null;
+        const grab = (place, size) => { canvas.width = canvas.height = size; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(local, (place.x - place.w) * width, (place.y - place.h) * height, place.w * 2 * width, place.h * 2 * height, 0, 0, size, size); return ctx.getImageData(0, 0, size, size).data; };
+        const hints = [hint, lastMap].filter(Boolean); let found; if (away) { const frame = await createImageBitmap(local); found = await askReader({ frame, hints, team: crewSeen }, [frame]); } else found = await minimap.scene({ grab, width, height, pictures, spans, kits: core.KITS, hints, team: crewSeen, marks: agents => minimap.loadMarks(base, agents) });
+        if (found?.map) { if (found.map !== lastMap) crewSeen = []; lastMap = found.map; crewSeen = [...new Set([...crewSeen, ...found.alive.team])].slice(-8); } return found?.map ? found : null;
+      };
+      let best = await readAt(time), off = 0; const missing = new Set(best?.hidden || []); if (best && missing.size) early?.({ ...best, off, tokens: best.tokens.map(token => ({ ...token })), hidden: [...missing] });
+      // Someone is covered, or the whole minimap is: the frames right before and after usually show them.
+      for (const step of NEARBY) {
+        if (boardFor !== visit || (best && !missing.size) || (best && Math.abs(step) > 2)) break; const at = time + step; if (at < 0 || at > adapter.duration() - .1) continue; const other = await readAt(at); if (!other) continue;
+        if (!best) { best = other; off = step; other.hidden.forEach(id => missing.add(id)); continue; } if (other.map !== best.map) continue;
+        for (const id of [...missing]) { const seen = !other.hidden.includes(id) && other.tokens.find(token => token.kind === 'agent' && token.side !== 'foe' && token.what === id), mine = best.tokens.find(token => token.kind === 'agent' && token.side !== 'foe' && token.what === id); if (seen && mine) { mine.x = seen.x; mine.y = seen.y; missing.delete(id); } }
+      }
+      if (boardFor === visit) await showFrame(time); return best && { ...best, off, hidden: [...missing] };
+    } catch { if (!away || stuck) return null; stuck = true; reader?.terminate(); reader = null; return captureMinimap(hint, early); }
+  };
+  const board = window.KixotVodBoard.create({ uid, prefs, savePrefs, inkButtons, capture: captureMinimap,
+    // The whole visit to the board is one undo step in the review. Inside it, every change can be undone.
+    change: next => {
+      const { kind, id, time } = boardFor; if (!boardFor.kept) { boardFor.kept = true; remember(time); }
+      if (kind === 'mistake') current.mistakes = current.mistakes.map(item => { if (item.id !== id) return item; const { board: old, ...rest } = item; return next ? { ...rest, board: next } : rest; });
+      else { const others = (current.boards || []).filter(item => item.id !== id); if (next && others.length >= 500) return; current.boards = next ? [...others, { id, time, board: next }] : others; }
+      current.updated = new Date().toISOString(); persist(current);
+    },
+    closed() { [...studio.children].forEach(node => { node.inert = false; }); boardFor = null; syncInk(); render(); layer.refresh(true); wake(); studio.focus({ preventScroll: true }); }
+  });
+  const openBoard = ({ mistake = null, moment = null } = {}) => {
+    if (!current || board.isOpen) return; if (!mistake && !moment && !loaded) return; playAfterTag = false; adapter.pause(); if (menu) closeMenu(); playAfterTag = false; setTool('pointer');
+    const now = adapter.currentTime(); if (!mistake && !moment) { mistake = current.mistakes.find(item => Math.abs(item.time - now) <= NEAR) || null; moment = mistake ? null : (current.boards || []).find(item => Math.abs(item.time - now) <= NEAR) || null; }
+    const item = mistake || moment, time = item ? item.time : now, round = roundOf(time), title = mistake ? mistake.type : 'Board', id = item?.id || uid(); boardFor = { kind: mistake ? 'mistake' : 'moment', id, time, kept: false }; if (loaded && Math.abs(local.currentTime - time) > .001) adapter.seek(time);
+    [...studio.children].forEach(node => { if (node.id !== 'board') node.inert = true; });
+    board.open({ saved: item?.board || null, title, detail: (round ? nameRound(round) + ', ' : '') + core.stamp(time), round: ((round ? nameRound(round, true) + ' ' : '') + title).slice(0, 28), id: ('vod' + id.replace(/[^A-Za-z0-9]/g, '')).slice(0, 24) });
+  };
+  $('boardNow').addEventListener('click', () => openBoard());
+  $('tagBoard').addEventListener('click', () => { const id = menu?.item?.id; if (!id) return; saveTyped(); const mistake = current.mistakes.find(item => item.id === id); if (mistake) openBoard({ mistake }); });
+  $('countScope').addEventListener('click', event => { const scope = event.target.closest('button')?.dataset.scope; if (scope) { scopeAll = scope === 'all'; renderCounts(); } });
+
   /* ---------- saving out ---------- */
   const deleteSaved = review => {
     if (!confirmAction('Delete this saved review with all its tags and drawings?')) return;
@@ -669,6 +742,8 @@
   $('emptyChoose').addEventListener('click', () => $('localFile').click());
   let dragDepth = 0;
   const carriesFile = event => [...(event.dataTransfer?.types || [])].includes('Files');
+  // The dots light up around the pointer.
+  $('vodDrop').addEventListener('pointermove', event => { const box = event.currentTarget.getBoundingClientRect(); event.currentTarget.style.setProperty('--x', event.clientX - box.left + 'px'); event.currentTarget.style.setProperty('--y', event.clientY - box.top + 'px'); });
   document.addEventListener('dragenter', event => { if (carriesFile(event)) { dragDepth++; $('vodDrop').classList.add('is-over'); } });
   document.addEventListener('dragleave', event => { if (carriesFile(event) && --dragDepth <= 0) { dragDepth = 0; $('vodDrop').classList.remove('is-over'); } });
   document.addEventListener('dragover', event => { if (carriesFile(event)) event.preventDefault(); });
@@ -702,10 +777,10 @@
   $('fullToggle').hidden = !document.fullscreenEnabled;
   new ResizeObserver(() => { if (!studio.hidden) fit(); }).observe($('stage'));
 
-  const toolKeys = { v: 'pointer', p: 'pen', l: 'line', a: 'arrow', c: 'circle', b: 'box', w: 'text', e: 'eraser' };
-  const keys = { t: openTag, m: toggleMute, f: toggleFull, ',': () => stepFrame(-1), '.': () => stepFrame(1), '[': () => jumpRound(-1), ']': () => jumpRound(1) };
+  const toolKeys = { v: 'pointer', p: 'pen', l: 'line', b: 'box', w: 'text', e: 'eraser' };
+  const keys = { t: openTag, k: () => openBoard(), m: toggleMute, f: toggleFull, ',': () => stepFrame(-1), '.': () => stepFrame(1), '[': () => jumpRound(-1), ']': () => jumpRound(1) };
   document.addEventListener('keydown', event => {
-    if (studio.hidden || event.defaultPrevented || typing(event.target)) return;
+    if (studio.hidden || board.isOpen || event.defaultPrevented || typing(event.target)) return;
     const key = event.key.toLowerCase(), run = action => { event.preventDefault(); action(); }; if (full) wake(1500);
     if (event.ctrlKey || event.metaKey) {
       if (event.altKey) return;

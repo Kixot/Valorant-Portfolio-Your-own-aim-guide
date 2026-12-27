@@ -8,7 +8,7 @@
   const values = {
     drill_mode: ['flick', 'precision', 'track'], difficulty: ['rookie', 'ranked', 'ascendant', 'radiant'],
     video_source: ['youtube', 'file'],
-    mistake_type: ['bad_peek', 'no_utility', 'bad_crosshair_placement', 'overextended', 'wrong_rotation', 'lost_trade', 'mistimed_reload', 'other']
+    mistake_type: ['bad_crosshair_placement', 'dry_peek', 'no_trade', 'late_rotate', 'utility_wasted', 'over-committed', 'bad_economy', 'no_info', 'custom']
   };
   let initialized = false, loading = false, viewed = false, dojoSent = false, queue = [];
   const accepted = () => validId;
