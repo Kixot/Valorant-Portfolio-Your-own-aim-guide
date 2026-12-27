@@ -3,27 +3,27 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kixot | Valorant, The Dojo & VOD Review</title>
-  <meta name="description" content="Kixot&#x27;s Valorant portfolio, training Dojo and VOD review." />
+  <title>Kixot | Valorant VOD Review, Scenarios & The Dojo</title>
+  <meta name="description" content="Review your own Valorant matches: every round found, mistakes tagged, drawn on and rebuilt on a 2D board. Free, in your browser." />
   <link rel="canonical" href="https://www.kixotgg.com/" />
   <meta property="og:site_name" content="Kixot" />
   <meta property="og:locale" content="en_US" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Kixot | Valorant, The Dojo & VOD Review" />
-  <meta property="og:description" content="Kixot&#x27;s Valorant portfolio, training Dojo and VOD review." />
+  <meta property="og:title" content="Kixot | Valorant VOD Review, Scenarios & The Dojo" />
+  <meta property="og:description" content="Review your own Valorant matches: every round found, mistakes tagged, drawn on and rebuilt on a 2D board. Free, in your browser." />
   <meta property="og:url" content="https://www.kixotgg.com/" />
-  <meta property="og:image" content="https://www.kixotgg.com/assets/img/og.png" />
+  <meta property="og:image" content="https://www.kixotgg.com/assets/img/og-vod.png" />
   <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="Kixot wordmark on a black background" />
+  <meta property="og:image:alt" content="Kixot VOD Review: a Valorant round rebuilt on a 2D board" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Kixot | Valorant, The Dojo & VOD Review" />
-  <meta name="twitter:description" content="Kixot&#x27;s Valorant portfolio, training Dojo and VOD review." />
-  <meta name="twitter:image" content="https://www.kixotgg.com/assets/img/og.png" />
-  <meta name="twitter:image:alt" content="Kixot wordmark on a black background" />
+  <meta name="twitter:title" content="Kixot | Valorant VOD Review, Scenarios & The Dojo" />
+  <meta name="twitter:description" content="Review your own Valorant matches: every round found, mistakes tagged, drawn on and rebuilt on a 2D board. Free, in your browser." />
+  <meta name="twitter:image" content="https://www.kixotgg.com/assets/img/og-vod.png" />
+  <meta name="twitter:image:alt" content="Kixot VOD Review: a Valorant round rebuilt on a 2D board" />
   <meta name="theme-color" content="#000000" />
-  <!-- social card: assets/img/og.png is a 1200x630 capture of the hero with the dock hidden -->
+  <!-- social card: assets/img/og-vod.png is 1200x630 -->
   <link rel="preconnect" href="https://fonts.cdnfonts.com" />
   <!-- the official vanta.js net background lives on these two, so warm the sockets up front -->
   <!-- outfit + inter are self-hosted (latin variable subset) so the first paint gets the
@@ -54,7 +54,7 @@
       "@type": "ProfilePage",
       "@id": "https://www.kixotgg.com/#profile",
       "url": "https://www.kixotgg.com/",
-      "name": "Kixot | Valorant, The Dojo & VOD Review",
+      "name": "Kixot | Valorant VOD Review, Scenarios & The Dojo",
       "isPartOf": {
         "@id": "https://www.kixotgg.com/#website"
       },
@@ -87,9 +87,9 @@
       <button type="button" class="ff__front" aria-label="Open site menu" aria-expanded="false" aria-controls="siteMenu"><span class="ff__label">Kixot</span></button>
       <div class="ff__items" id="siteMenu">
         <a class="ff__item is-active" href="#top" data-section="top">home</a>
+        <a class="ff__item" href="#vod" data-section="vod">vod review</a>
         <a class="ff__item" href="#about" data-section="about">about</a>
         <a class="ff__item" href="#dojo" data-section="dojo">dojo</a>
-        <a class="ff__item" href="#vod" data-section="vod">vod review</a>
         <a class="ff__item" href="#scenarios" data-section="scenarios">scenarios</a>
         <a class="ff__item ff__item--cta" href="https://www.youtube.com/kixot" target="_blank" rel="noopener">subs</a>
       </div>
@@ -106,13 +106,13 @@
           insane · <span class="rot-box"><span id="rotWord">clutcher</span></span>
         </p>
         <div class="hero__actions">
-          <a href="https://www.youtube.com/kixot" target="_blank" rel="noopener" class="rbtn rbtn--solid">
+          <a href="/vod" class="rbtn rbtn--main" data-nav>Review my match</a>
+          <a href="#dojo" class="rbtn">The Dojo</a>
+          <a href="#scenarios" class="rbtn">Scenarios</a>
+          <a href="https://www.youtube.com/kixot" target="_blank" rel="noopener" class="rbtn">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8ZM9.6 15.6V8.4L15.8 12l-6.2 3.6Z"/></svg>
             Watch the climb
           </a>
-          <a href="#dojo" class="rbtn">The Dojo</a>
-          <a href="#vod" class="rbtn">VOD Review</a>
-          <a href="#scenarios" class="rbtn">Scenarios</a>
         </div>
       </div>
 
@@ -137,6 +137,33 @@
         <div class="carousel__card is-accent">clutcher</div>
       </div>
     </div>
+
+    <section class="section section--wide" id="vod">
+      <div class="section__head reveal">
+        <h2 class="section__title">VOD <span class="accent">REVIEW</span></h2>
+      </div>
+      <div class="show reveal" id="vodShow">
+        <div class="show__tabs" role="tablist" aria-label="VOD Review">
+          <button type="button" class="show__tab" role="tab" id="show-rounds" aria-controls="showView" aria-selected="true">Rounds</button>
+          <button type="button" class="show__tab" role="tab" id="show-tag" aria-controls="showView" aria-selected="false" tabindex="-1">Tag</button>
+          <button type="button" class="show__tab" role="tab" id="show-draw" aria-controls="showView" aria-selected="false" tabindex="-1">Draw</button>
+          <button type="button" class="show__tab" role="tab" id="show-board" aria-controls="showView" aria-selected="false" tabindex="-1">Board</button>
+          <button type="button" class="show__tab" role="tab" id="show-practise" aria-controls="showView" aria-selected="false" tabindex="-1">Practise</button>
+        </div>
+        <a class="show__view" id="showView" role="tabpanel" aria-labelledby="show-rounds" href="/vod" data-nav>
+          <img src="assets/img/vod-rounds.webp" alt="VOD Review with the list of rounds next to the video" width="1600" height="900" loading="lazy" decoding="async" class="is-on" />
+          <img src="assets/img/vod-tag.webp" alt="The box for tagging a mistake, open on the video" width="1600" height="900" loading="lazy" decoding="async" />
+          <img src="assets/img/vod-draw.webp" alt="A path, a box and a note drawn on the video" width="1600" height="900" loading="lazy" decoding="async" />
+          <img src="assets/img/vod-board.webp" alt="The board, with the team, utility and spike placed on the map" width="1600" height="900" loading="lazy" decoding="async" />
+          <img src="assets/img/vod-practise.webp" alt="The card that sends the board to Scenarios as a round" width="1600" height="900" loading="lazy" decoding="async" />
+        </a>
+        <div class="show__foot">
+          <p class="show__line" id="showLine" aria-live="off">drop your match. every round gets found for you.</p>
+          <a class="rbtn rbtn--main" href="/vod" data-nav>Review my match</a>
+        </div>
+      </div>
+
+    </section>
 
     <section class="section" id="about">
       <div class="section__head reveal">
@@ -191,18 +218,6 @@
 
     </section>
 
-    <section class="section" id="vod">
-      <div class="section__head reveal">
-        <h2 class="section__title">VOD <span class="accent">REVIEW</span></h2>
-      </div>
-      <div class="range-cta spot reveal">
-        <p class="big">the <span class="accent">vod</span> review</p>
-        <p class="desc">rewatch the round. yes, even that one.</p>
-        <div class="preview-actions"><a class="rbtn rbtn--solid" href="/vod" data-nav>VOD Review</a></div>
-      </div>
-
-    </section>
-
     <section class="section" id="scenarios">
       <div class="section__head reveal">
         <h2 class="section__title">SCENA<span class="accent">RIOS</span></h2>
@@ -220,8 +235,8 @@
       <p class="footer__logo">KIX<span class="accent">OT</span></p>
       <div class="footer__actions">
         <a class="rbtn" href="https://www.youtube.com/kixot" target="_blank" rel="noopener">YouTube</a>
-        <a class="rbtn" href="#dojo">The Dojo</a>
         <a class="rbtn" href="#vod">VOD Review</a>
+        <a class="rbtn" href="#dojo">The Dojo</a>
         <a class="rbtn" href="#scenarios">Scenarios</a>
         <a class="rbtn" href="https://tracker.gg/valorant/profile/riot/srk%20kixot%23don/overview?platform=pc&playlist=competitive&season=8102cd81-43a0-d0d7-bd59-47b8fe9bed1b" target="_blank" rel="noopener">tracker.gg</a>
         <button class="copy-btn" id="copyRiot" data-copy="srk kixot#don" type="button">srk kixot#don</button>

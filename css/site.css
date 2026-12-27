@@ -692,3 +692,30 @@
     }
 
   
+
+    /* ============ vod review, the main thing: five real screens, one at a time ============ */
+    .rbtn--main, .rbtn--main:visited { background: #ffffff; color: #000000; border-color: #ffffff; }
+    .rbtn--main:hover, .rbtn--main:focus-visible { background: #000000; color: #ffffff; border-color: #ffffff; }
+    .section--wide { max-width: max(900px, min(1280px, calc((100vh - 350px) * 16 / 9 + 48px))); }
+    .show__tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1px; margin-bottom: 14px; }
+    .show__tab { position: relative; padding: 14px 6px 16px; background: none; border: 0; color: var(--muted); font: 600 15px var(--font-hero-keep); cursor: pointer; transition: color 0.25s; }
+    .show__tab:hover, .show__tab[aria-selected="true"] { color: #ffffff; }
+    .show__tab:focus-visible { outline: 1px solid #ffffff; outline-offset: -3px; }
+    .show__tab::before, .show__tab::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--line); }
+    .show__tab::after { background: #ffffff; transform: scaleX(0); transform-origin: left; }
+    .show__tab[aria-selected="true"]::after { transform: scaleX(1); }
+    .show.is-running .show__tab[aria-selected="true"]::after { animation: showFill 5s linear both; }
+    .show.is-held .show__tab[aria-selected="true"]::after { animation-play-state: paused; }
+    @keyframes showFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+    .show__view { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: #050505; transition: border-color 0.25s; }
+    .show__view:hover, .show__view:focus-visible { border-color: var(--line-strong); outline: none; }
+    .show__view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.025); transition: opacity 0.5s, transform 0.9s var(--ease); }
+    .show__view img.is-on { opacity: 1; transform: none; }
+    .show__foot { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 22px; }
+    .show__line { font-size: clamp(17px, 2vw, 21px); color: #e5e5e5; }
+    @media (max-width: 720px) {
+      .show__tab { padding: 12px 2px 14px; font-size: 12px; }
+      .show__view { border-radius: 10px; }
+      .show__foot { flex-direction: column; align-items: stretch; text-align: center; }
+      .show__line { min-height: 3em; }
+    }

@@ -13,7 +13,11 @@ test('search metadata identifies each public page and exposes crawlable image pr
     assert.ok(html.includes(`<link rel="canonical" href="${url}"`));
     assert.ok(html.includes(`<meta property="og:url" content="${url}"`));
     assert.ok(html.includes('property="og:site_name" content="Kixot"'));
-    assert.ok(html.includes('property="og:image" content="' + origin + '/assets/img/og.png"'));
+    // VOD Review is the main thing: the homepage and its own page share a picture of it
+    const card = ['index.html', 'vod.html'].includes(file) ? 'assets/img/og-vod.png' : 'assets/img/og.png';
+    assert.ok(html.includes('property="og:image" content="' + origin + '/' + card + '"'));
+    assert.ok(html.includes('name="twitter:image" content="' + origin + '/' + card + '"'));
+    assert.ok(require('node:fs').existsSync(require('node:path').join(__dirname, '..', card)));
     assert.ok(html.includes('name="twitter:card" content="summary_large_image"'));
     const data = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
     assert.equal(data['@context'], 'https://schema.org');

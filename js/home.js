@@ -458,6 +458,37 @@
           + '</div>').join('');
       }
 
+      /* ============ vod review: five real screens that take turns ============
+         moves on by itself while it is on screen; pointing at it, or picking a step, holds it */
+      (() => {
+        const show = document.getElementById('vodShow'); if (!show) return;
+        const LINES = ['drop your match. every round gets found for you.', 'right-click the mistake. name it. move on.', 'draw on the video, right where it went wrong.', 'your minimap turns into a board you can move.', 'now play that round again. properly.'];
+        const tabs = [...show.querySelectorAll('.show__tab')], shots = [...show.querySelectorAll('.show__view img')], view = document.getElementById('showView'), line = document.getElementById('showLine');
+        let at = 0, seen = false, picked = false;
+        const run = () => show.classList.toggle('is-running', seen && !picked);
+        const go = (next, focus) => {
+          at = (next + tabs.length) % tabs.length;
+          tabs.forEach((tab, i) => { tab.setAttribute('aria-selected', String(i === at)); tab.tabIndex = i === at ? 0 : -1; });
+          shots.forEach((shot, i) => shot.classList.toggle('is-on', i === at));
+          view.setAttribute('aria-labelledby', tabs[at].id); line.textContent = LINES[at];
+          if (focus) tabs[at].focus();
+        };
+        tabs.forEach((tab, i) => {
+          tab.addEventListener('click', () => { picked = true; run(); go(i); });
+          tab.addEventListener('animationend', () => go(at + 1));
+          tab.addEventListener('keydown', (event) => {
+            const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key]; if (!step) return;
+            event.preventDefault(); picked = true; run(); go(at + step, true);
+          });
+        });
+        ['pointerenter', 'focusin'].forEach((name) => show.addEventListener(name, () => show.classList.add('is-held')));
+        ['pointerleave', 'focusout'].forEach((name) => show.addEventListener(name, () => show.classList.remove('is-held')));
+        new IntersectionObserver((entries) => {
+          seen = entries[0].isIntersecting; run();
+          if (seen) shots.forEach((shot) => { shot.loading = 'eager'; });
+        }, { threshold: 0.35 }).observe(show);
+      })();
+
       /* ============ scroll extras: word reveals, staggered cards, the rail ============
          four quiet scroll behaviours (none of them loop, none of them block scroll):
          the two section headings lift in word by word out of a mask, the loadout
