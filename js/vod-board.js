@@ -198,13 +198,17 @@
     const read = async step => {
       const mine = board; let shown = null; const show = found => {
       if (!found) { say('There is no minimap within 9 seconds of here. Pick a map, then drag agents and their utility onto it.'); return; }
-      if (shown) put({ tokens: board.tokens.map(token => { const at = shown.findIndex(old => old.id === token.id), next = found.tokens[at], old = shown[at]; return next && old.x === token.x && old.y === token.y ? { ...token, x: next.x, y: next.y } : token; }) }, false);
+      if (shown) {
+        // The same people and things, now surer. Whatever was moved, added or deleted in the meantime stays that way.
+        const free = [...found.tokens], pair = new Map(), far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y); for (const old of shown) { const same = free.filter(next => next.kind === old.kind && (next.what || '') === (old.what || '') && enemy(next) === enemy(old) && ((old.kind === 'agent' && old.what) || old.kind === 'spike' || far(next, old) < 900)).sort((a, b) => far(a, old) - far(b, old))[0]; if (same) { pair.set(old.id, same); free.splice(free.indexOf(same), 1); } }
+        const same = (a, b) => JSON.stringify(a) === JSON.stringify(b); put({ tokens: [...board.tokens.flatMap(token => { const old = shown.find(item => item.id === token.id); return !old || !same(old, token) ? [token] : pair.has(token.id) ? [{ id: token.id, ...pair.get(token.id) }] : []; }), ...free.map(token => ({ id: uid(), ...token }))] }, false);
+      }
       else { chosen = null; put({ map: found.map, tokens: found.tokens.map(token => ({ id: uid(), ...token })) }, step); }
       const count = (kind, foe) => found.tokens.filter(token => token.kind === kind && (foe === undefined || enemy(token) === foe)).length, unknown = found.tokens.some(token => token.kind === 'agent' && !token.what);
       const parts = [[count('agent', false), 'on my team'], [count('agent', true), count('agent', true) === 1 ? 'enemy' : 'enemies']].filter(([n]) => n).map(([n, word]) => n + ' ' + word); if (count('utility')) parts.push(plural(count('utility'), 'piece') + ' of utility'); if (count('spike')) parts.push('the spike');
       const me = found.tokens.find(token => token.side === 'me')?.what; if (me) { showKit(me); renderBench(); } const unsure = (found.hidden || []).map(id => agentOf(id).name), where = 'From your minimap' + (found.off ? ' ' + Math.abs(found.off) + ' seconds ' + (found.off < 0 ? 'before' : 'after') : '') + ', on ' + mapOf(found.map).name + ': '; say(parts.length ? where + parts.join(', ') + '.' + (unknown ? ' Click one without a name, then an agent below.' : '') + (unsure.length ? ' ' + unsure.join(' and ') + (unsure.length > 1 ? ' were' : ' was') + ' covered, so that spot is a guess.' : '') : where + 'nobody was found, so place them yourself.');
       };
-      const found = await capture(step === false ? '' : board.map, first => { if (board !== mine || root.hidden) return; show(first); shown = board.tokens; say(first.hidden.map(id => agentOf(id).name).join(' and ') + (first.hidden.length > 1 ? ' are' : ' is') + ' covered here. Looking just before and after.'); });
+      const found = await capture(step === false ? '' : board.map, first => { if (board !== mine || root.hidden) return; show(first); shown = board.tokens; say(first.hidden.length ? first.hidden.map(id => agentOf(id).name).join(' and ') + (first.hidden.length > 1 ? ' are' : ' is') + ' covered here. Looking just before and after.' : 'Checking the frames right around this one.'); });
       if (root.hidden || (shown ? board.map !== found?.map : board !== mine)) return; show(found);
     };
 

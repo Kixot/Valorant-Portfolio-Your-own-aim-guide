@@ -659,7 +659,8 @@
 
   /* ---------- the board ---------- */
   // Everyone is read from the minimap of the very frame the board belongs to, and that minimap becomes its map.
-  let lastMap = '', crewSeen = []; const NEARBY = [.2, -.2, .5, -.5, 1, -1, 1.7, -1.7, 2.6, -2.6, 4, -4, 6, -6, 9, -9];
+  let lastMap = '', crewSeen = []; // Four frames right around the moment settle who is where. The rest is for whoever is still covered, or for a hidden minimap.
+  const AROUND = [-.12, .12, -.3, .3], NEARBY = [.6, -.6, 1, -1, 1.7, -1.7, 2.6, -2.6, 4, -4, 6, -6, 9, -9];
   const showFrame = async time => { if (Math.abs(local.currentTime - time) < .001 && !local.seeking) return; await new Promise(done => { const stop = setTimeout(done, 4000); local.addEventListener('seeked', () => { clearTimeout(stop); requestAnimationFrame(() => requestAnimationFrame(done)); }, { once: true }); adapter.seek(time); }); };
   // The reading runs in a worker. Without one it runs here, as it is only a second or two.
   let reader = null, stuck = false, asked = 0; const waiting = new Map(), readerFor = () => {
@@ -681,14 +682,14 @@
         const hints = [hint, lastMap].filter(Boolean); let found; if (away) { const frame = await createImageBitmap(local); found = await askReader({ frame, hints, team: crewSeen }, [frame]); } else found = await minimap.scene({ grab, width, height, pictures, spans, kits: core.KITS, hints, team: crewSeen, marks: agents => minimap.loadMarks(base, agents) });
         if (found?.map) { if (found.map !== lastMap) crewSeen = []; lastMap = found.map; crewSeen = [...new Set([...crewSeen, ...found.alive.team])].slice(-8); } return found?.map ? found : null;
       };
-      let best = await readAt(time), off = 0; const missing = new Set(best?.hidden || []); if (best && missing.size) early?.({ ...best, off, tokens: best.tokens.map(token => ({ ...token })), hidden: [...missing] });
-      // Someone is covered, or the whole minimap is: the frames right before and after usually show them.
-      for (const step of NEARBY) {
-        if (boardFor !== visit || (best && !missing.size) || (best && Math.abs(step) > 2)) break; const at = time + step; if (at < 0 || at > adapter.duration() - .1) continue; const other = await readAt(at); if (!other) continue;
-        if (!best) { best = other; off = step; other.hidden.forEach(id => missing.add(id)); continue; } if (other.map !== best.map) continue;
-        for (const id of [...missing]) { const seen = !other.hidden.includes(id) && other.tokens.find(token => token.kind === 'agent' && token.side !== 'foe' && token.what === id), mine = best.tokens.find(token => token.kind === 'agent' && token.side !== 'foe' && token.what === id); if (seen && mine) { mine.x = seen.x; mine.y = seen.y; missing.delete(id); } }
-      }
-      if (boardFor === visit) await showFrame(time); return best && { ...best, off, hidden: [...missing] };
+      const lasts = adapter.duration() - .1, inside = at => at >= 0 && at <= lasts; let found = await readAt(time), off = 0;
+      for (const step of NEARBY) { if (found || boardFor !== visit) break; if (inside(time + step)) { found = await readAt(time + step); off = step; } }
+      if (!found || boardFor !== visit) return null; const frames = [{ found, off: 0 }]; early?.({ ...minimap.blend(frames), off });
+      const more = async step => { const at = time + off + step; if (boardFor !== visit || !inside(at)) return; const other = await readAt(at); if (other?.map === found.map) frames.push({ found: other, off: step }); };
+      for (const step of AROUND) await more(step); let best = minimap.blend(frames);
+      // Whoever is still covered is usually in the open a moment earlier or later.
+      for (const step of NEARBY) { if (!best.hidden.length || Math.abs(step) > 2 || boardFor !== visit) break; await more(step); best = minimap.blend(frames); }
+      if (boardFor === visit) await showFrame(time); return { ...best, off };
     } catch { if (!away || stuck) return null; stuck = true; reader?.terminate(); reader = null; return captureMinimap(hint, early); }
   };
   const board = window.KixotVodBoard.create({ uid, prefs, savePrefs, inkButtons, capture: captureMinimap,

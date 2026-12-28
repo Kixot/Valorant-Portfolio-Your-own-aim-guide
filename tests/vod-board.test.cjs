@@ -71,3 +71,26 @@ test('walls that bend never get longer than in the game', () => {
   }
   assert.equal(fx.knotsOf(Array.from({ length: 9 }, (_, i) => [i * 100, i % 2 * 30])).length, 4);
 });
+
+const reading = (tokens, more = {}) => ({ map: 'summit', eyes: 'harbor', alive: { team: ['harbor', 'fade'], foe: ['omen'] }, hidden: [], tokens: tokens.map(([what, x, y, sure = 1, side = 'team']) => ({ kind: 'agent', what, side, x, y, sure })), ...more });
+
+test('frames around a moment outvote one bad reading', () => {
+  const good = [['harbor', 5000, 5000, 1, 'me'], ['fade', 3000, 3000]], bad = [['harbor', 5010, 5000, 1, 'me'], ['fade', 8000, 8000, .4]];
+  const found = minimap.blend([{ off: 0, found: reading(bad) }, { off: -.12, found: reading(good) }, { off: .12, found: reading(good) }]);
+  const fade = found.tokens.find(token => token.what === 'fade'); assert.deepEqual([fade.x, fade.y], [3000, 3000]);
+  assert.deepEqual(found.hidden, []); assert.equal(found.tokens.find(token => token.what === 'harbor').side, 'me');
+  assert.ok(found.tokens.every(token => !('sure' in token)), 'how sure a spot is stays inside the reader');
+});
+
+test('a covered teammate goes between where they were just before and after', () => {
+  const at = (x, hidden) => reading([['harbor', 5000, 5000, 1, 'me'], ['fade', x, 4000, hidden ? .12 : 1]], { hidden: hidden ? ['fade'] : [] });
+  const found = minimap.blend([{ off: 0, found: at(9000, true) }, { off: -.6, found: at(4000) }, { off: .6, found: at(5000) }]);
+  assert.equal(found.tokens.find(token => token.what === 'fade').x, 4500); assert.deepEqual(found.hidden, []);
+});
+
+test('an enemy seen in one frame only does not appear', () => {
+  const foe = ['', 2000, 2000, 1, 'foe'], us = [['harbor', 5000, 5000, 1, 'me'], ['fade', 3000, 3000]];
+  const once = minimap.blend([{ off: 0, found: reading([...us, foe]) }, { off: -.12, found: reading(us) }, { off: .12, found: reading(us) }]);
+  const twice = minimap.blend([{ off: 0, found: reading([...us, foe]) }, { off: -.12, found: reading([...us, foe]) }, { off: .12, found: reading(us) }]);
+  assert.equal(once.tokens.filter(token => token.side === 'foe').length, 0); assert.equal(twice.tokens.filter(token => token.side === 'foe').length, 1);
+});
