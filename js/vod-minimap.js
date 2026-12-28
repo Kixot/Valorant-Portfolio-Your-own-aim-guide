@@ -33,11 +33,13 @@
     if (spread < 14 && high < 92) return SMOKE;
     return 0;
   };
-  const read = data => {
+  // `brief` leaves out my team, when they are looked for by face anyway.
+  const read = (data, brief = false) => {
     const map = new Uint8Array(SIZE * SIZE), light = new Uint8Array(SIZE * SIZE), limit = (SIZE / 2 * EDGE - 5) ** 2, on = {};
     for (let i = 0; i < map.length; i++) { const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2], v = map[i] = kind(r, g, b); light[i] = (r * 3 + g * 6 + b) / 10; if (v && v <= PURPLE) (on[v] ||= []).push(i); }
     const at = (x, y) => x < 0 || y < 0 || x >= SIZE || y >= SIZE ? 0 : map[y * SIZE + x], inside = (x, y) => x > 15 && y > 15 && x < SIZE - 16 && y < SIZE - 16 && (x - SIZE / 2) ** 2 + (y - SIZE / 2) ** 2 < limit;
-    const share = (list, x, y, a, b) => { let n = 0; for (const [dx, dy] of list) { const v = at(x + dx, y + dy); if (v === a || v === b) n++; } return n / list.length; };
+    // Away from the edge nothing has to be checked for being outside, and the steps can come from a flat list.
+    const share = (list, x, y, a, b) => { let n = 0; if (x > 19 && y > 19 && x < SIZE - 20 && y < SIZE - 20) { const step = list.step ||= flatly(list).step, from = y * SIZE + x; for (let k = 0; k < step.length; k++) { const v = map[from + step[k]]; if (v === a || v === b) n++; } return n / list.length; } for (const [dx, dy] of list) { const v = at(x + dx, y + dy); if (v === a || v === b) n++; } return n / list.length; };
     const around = (x, y, what) => { let n = 0; for (let i = 0; i < TURNS; i++) if (RING.some(list => at(x + list[i][0], y + list[i][1]) === what)) n++; return n / TURNS; };
     const sectors = (x, y, what) => { let n = 0; for (let side = 0; side < 8; side++) if ([0, 1, 2, 3].some(step => RING.some(list => { const [dx, dy] = list[side * 4 + step]; return at(x + dx, y + dy) === what; }))) n++; return n; };
     const ground = (list, x, y) => share(list, x, y, FLOOR, SITE);
@@ -89,7 +91,7 @@
     const crossed = (cx, cy) => { const red = []; for (let b = -8; b <= 8; b++) for (let a = -8; a <= 8; a++) { const what = at(cx + a, cy + b), p = ((cy + b) * SIZE + cx + a) * 4; if (what === RED || what === YELLOW || what === PURPLE || (data[p] > 150 && data[p] - data[p + 2] > 50 && data[p] - data[p + 1] > 35)) red.push([a, b]); } if (red.length > 85) return true; const mx = red.reduce((sum, [a]) => sum + a, 0) / red.length, my = red.reduce((sum, [, b]) => sum + b, 0) / red.length, corner = [0, 0, 0, 0]; for (const [a, b] of red) if (Math.abs(a - mx) >= 1.5 && Math.abs(b - my) >= 1.5) corner[(a > mx ? 1 : 0) + (b > my ? 2 : 0)]++; return corner.every(n => n >= 3); };
     // Where an opponent was last seen: a small question mark in their colour.
     const marks = blobs([RED, YELLOW, PURPLE]).filter(({ x, y, w, h, n }) => inside(x + w / 2, y + h / 2) && w >= 3 && w <= 7 && h >= 4 && h <= 10 && h >= w && n / (w * h) < .72 && ground(NEAR, Math.round(x + w / 2), Math.round(y + h / 2)) > .6).filter(({ y, h, all }) => { const top = all.filter(i => (i / SIZE | 0) < y + h / 2).length; return all.length < 32 || all.length - top < top * .75; }).filter(({ x, y, w, h }) => question(light, x + (w >> 1), y, h) && !crossed(x + (w >> 1), y + (h >> 1)));
-    return { team: ringed(TEAL, .48, 7), me: mine(), foes: peaks([RED, YELLOW, PURPLE].flatMap(what => ringed(what, .5, 7)), 7).filter(foe => !bomb.some(({ x, y }) => Math.hypot(x - foe.x, y - foe.y) < 8)), last: marks.map(({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2, score: 1 })), spike: bomb, smokes: scan(smoke, 14), gadgets: badge(WHITE), theirs: badge(RED) };
+    return { team: brief ? [] : ringed(TEAL, .48, 7), me: brief ? [] : mine(), foes: peaks([RED, YELLOW, PURPLE].flatMap(what => ringed(what, .5, 7)), 7).filter(foe => !bomb.some(({ x, y }) => Math.hypot(x - foe.x, y - foe.y) < 8)), last: marks.map(({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2, score: 1 })), spike: bomb, smokes: scan(smoke, 14), gadgets: badge(WHITE), theirs: badge(RED) };
     // A smoke is an even dark disc that meets the floor directly. Everything else that dark has a white outline.
     function smoke(x, y) {
       if (map[y * SIZE + x] !== SMOKE || at(x - 5, y) !== SMOKE && at(x + 5, y) !== SMOKE) return 0; const body = share(BODY, x, y, SMOKE, BLACK); if (body < .78) return 0;
@@ -106,11 +108,11 @@
   // The circle around it can be lost in a rough recording. `sure` is a second opinion on a place: does a real map show there?
   const find = (grab, width, height, sure) => {
     const order = places(width, height).map(place => { const data = grab(place); return { place, data, score: outline(data) }; }).sort((a, b) => b.score - a.score), best = order[0].score >= .24 ? order[0] : sure && order.slice(0, 5).find(item => sure(item.data));
-    if (!best) return null; const { place } = best, closer = grab({ ...place, w: place.w / CLOSER, h: place.h / CLOSER });
-    return { place, score: best.score, tokens: tokens(merge(read(best.data), read(closer))) };
+    if (!best) return null; const { place } = best, closer = grab(closeUp(place));
+    return { place, score: best.score, tokens: tokensOf(merge(read(best.data), read(closer))) };
   };
   // A second look, a little closer, finds icons the first one missed. Smokes and last seen marks have to be in both.
-  const CLOSER = 1.046, merge = (first, second) => {
+  const CLOSER = 1.046, closeUp = place => ({ ...place, w: place.w / CLOSER, h: place.h / CLOSER }), merge = (first, second) => {
     const result = {}; for (const [name, list] of Object.entries(first)) {
       const other = second[name].map(item => ({ ...item, x: SIZE / 2 + (item.x - SIZE / 2) / CLOSER, y: SIZE / 2 + (item.y - SIZE / 2) / CLOSER })), near = (a, all) => all.some(b => Math.hypot(a.x - b.x, a.y - b.y) < 8);
       if (name === 'gadgets' || name === 'theirs') { result[name] = [...list, ...other].filter((item, i, all) => !all.slice(0, i).some(b => Math.hypot(item.x - b.x, item.y - b.y) < 15)); continue; } // a large icon can be read more than once
@@ -123,7 +125,7 @@
     const light = (r, angle) => { const x = Math.round(SIZE / 2 + Math.cos(angle) * r), y = Math.round(SIZE / 2 + Math.sin(angle) * r), i = (Math.min(SIZE - 1, y) * SIZE + Math.min(SIZE - 1, x)) * 4; return data[i] * .3 + data[i + 1] * .6 + data[i + 2] * .1; };
     let hits = 0, n = 0; for (let i = 0; i < 180; i++) { const angle = i / 90 * Math.PI, line = Math.max(light(190, angle), light(191, angle), light(192, angle)), beside = Math.max(light(186, angle), light(196, angle)); n++; if (line > beside + 3) hits++; } return hits / n;
   };
-  const tokens = found => {
+  const tokensOf = found => {
     const spot = ({ x, y }) => ({ x: Math.round((x + .5) / SIZE * UNIT), y: Math.round((y + .5) / SIZE * UNIT) }), agent = side => item => ({ kind: 'agent', what: '', side, ...spot(item), from: spot(item) }), thing = (what, side) => item => ({ kind: 'utility', what, side, ...spot(item) });
     // A last seen mark under a visible opponent is the same person.
     const last = found.last.filter(mark => !found.foes.some(foe => Math.hypot(foe.x - mark.x, foe.y - mark.y) < 14));
@@ -163,10 +165,11 @@
   // Pixels of a map's picture, GRID wide. Everything that is not see-through is floor.
   const planOf = (id, data, large) => { const mask = new Uint8Array(GRID * GRID); for (let i = 0; i < mask.length; i++) mask[i] = data[i * 4 + 3] > 110 ? 1 : 0; return { id, walls: large ? lines(large) : null, ...shapeOf(mask) }; };
   // The last fraction of a degree, at full size: the turn where the bright wall lines lie on the walls of the map.
-  const settle = (walls, bright, angle, zoom) => {
+  const settle = (walls, bright, angle, zoom, steps = [.003, .0008], reach = 9, rate = false) => {
     const mid = SIZE / 2, spots = []; for (let i = 0; i < bright.length; i++) if (bright[i] > 8) { const x = i % SIZE + .5 - mid, y = Math.floor(i / SIZE) + .5 - mid; if (Math.hypot(x, y) < SIZE * .45 && !(y < 64 - mid && x > 130 - mid)) spots.push(x, y, Math.min(60, bright[i])); }
     const score = turn => { const c = Math.cos(turn) * zoom, s = Math.sin(turn) * zoom; let sum = 0; for (let i = 0; i < spots.length; i += 3) { const u = mid + spots[i] * c - spots[i + 1] * s - .5, v = mid + spots[i] * s + spots[i + 1] * c - .5, a = Math.floor(u), b = Math.floor(v); if (a < 0 || b < 0 || a > SIZE - 2 || b > SIZE - 2) continue; const p = u - a, q = v - b, at = b * SIZE + a; sum += spots[i + 2] * ((walls[at] * (1 - p) + walls[at + 1] * p) * (1 - q) + (walls[at + SIZE] * (1 - p) + walls[at + SIZE + 1] * p) * q); } return sum; };
-    let best = angle, top = score(angle); for (const by of [.003, .0008]) { const from = best; for (let i = -9; i <= 9; i++) { const next = score(from + i * by); if (next > top) { top = next; best = from + i * by; } } } return best;
+    let best = angle, top = score(angle); for (const by of steps) { const from = best; for (let i = -reach; i <= reach; i++) { const next = score(from + i * by); if (next > top) { top = next; best = from + i * by; } } } if (!rate) return best;
+    let all = 0; for (let i = 2; i < spots.length; i += 3) all += spots[i]; return { angle: best, fit: all ? top / all : 0 };
   };
   // What is brighter than its surroundings: wall lines.
   const lines = data => { const low = new Float32Array(SIZE * SIZE), sum = new Float64Array((SIZE + 1) * (SIZE + 1)), out = new Float32Array(SIZE * SIZE); for (let y = 0; y < SIZE; y++) for (let x = 0, row = 0; x < SIZE; x++) { const i = y * SIZE + x, a = data[i * 4 + 3] / 255; low[i] = Math.min(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]) * a + 40 * (1 - a); row += low[i]; sum[(y + 1) * (SIZE + 1) + x + 1] = sum[y * (SIZE + 1) + x + 1] + row; }
@@ -193,7 +196,10 @@
       const all = plans.map(plan => { let best = { score: 0, angle: 0 }; for (let turn = 0; turn < ANGLES; turn++) { const angle = turn / ANGLES * Math.PI * 2, score = inside(plan, held(angle)); if (score > best.score) best = { score, angle }; } return { id: plan.id, ...finer(plan, best.angle, inside) }; }).sort((a, b) => b.score - a.score);
       if (all[0].score > (plans.length === 1 ? .8 : .9) && all[0].score - (all[1]?.score || 0) > .1) pick = { id: all[0].id, score: all[0].score, at: held(all[0].angle) };
     }
-    if (!pick) return null; const home = plans.find(item => item.id === pick.id); if (home.walls && data && size === SIZE && Math.abs(pick.at.scale - ZOOM) < 1e-6) pick = { ...pick, at: held(settle(home.walls, lines(data), pick.at.angle, ZOOM)) }; const { angle, scale, x, y } = pick.at, c = Math.cos(angle) * scale, s = Math.sin(angle) * scale;
+    if (!pick) return null; const home = plans.find(item => item.id === pick.id); if (home.walls && data && size === SIZE && Math.abs(pick.at.scale - ZOOM) < 1e-6) pick = { ...pick, at: held(settle(home.walls, lines(data), pick.at.angle, ZOOM)) }; return laid(home, pick, seen);
+  };
+  const laid = (home, pick, seen) => {
+    const { angle, scale, x, y } = pick.at, c = Math.cos(angle) * scale, s = Math.sin(angle) * scale;
     // From the minimap's units to the map picture's units.
     const place = spot => { const dx = spot.x / UNIT * GRID - .5 - seen.cx, dy = spot.y / UNIT * GRID - .5 - seen.cy; return { x: Math.round((x + dx * c - dy * s + .5) / GRID * UNIT), y: Math.round((y + dx * s + dy * c + .5) / GRID * UNIT) }; };
     // And back again.
@@ -203,6 +209,12 @@
     // How much of what is around a spot is floor.
     const ground = (spot, reach) => { const u = Math.round(spot.x / UNIT * GRID - .5), v = Math.round(spot.y / UNIT * GRID - .5); let hits = 0, n = 0; for (let b = -reach; b <= reach; b++) for (let a = -reach; a <= reach; a++) if (Math.hypot(a, b) <= reach) { n++; if (home.mask[(v + b) * GRID + u + a]) hits++; } return hits / n; };
     return { ...pick, place, unplace, onFloor, ground };
+  };
+  // The same map a moment later. It only has to be found again if the walls no longer lie where they did.
+  const hold = (data, plan, last) => {
+    if (!plan?.walls) return null; const bright = lines(data), middle = GRID / 2 - .5, zoom = 1.158, good = found => found.fit > last.fit * .6; let found = settle(plan.walls, bright, last.angle, zoom, [.0015], 2, true);
+    if (!good(found)) { found = settle(plan.walls, bright, last.angle, zoom, [.012, .003, .0008], 40, true); if (!good(found)) return null; }
+    return { fit: found.fit, ...laid(plan, { id: plan.id, score: last.score, at: { angle: found.angle, scale: zoom, x: middle, y: middle } }, { cx: middle, cy: middle }) };
   };
 
   // Who an icon shows, by its face. Agents are given as small square pictures, FACE pixels wide.
@@ -233,9 +245,12 @@
 
   // Finds each living teammate by their face, wherever a turquoise ring is. Only one icon has a white ring: mine.
   const RINGED = []; for (let y = -9; y <= 9; y++) for (let x = -9; x <= 9; x++) { const r = Math.hypot(x, y); if (r >= 6.4 && r <= 9.2) RINGED.push([x, y, 1 << Math.floor((Math.atan2(y, x) / Math.PI + 1) * 5.999)]); }
+  // The same rings as flat lists of steps through a picture, for the loops that run a hundred thousand times.
+  const flatly = list => ({ n: list.length, step: Int32Array.from(list, ([x, y]) => y * SIZE + x), part: Int32Array.from(list, item => item[2] || 0) }), RING_ = flatly(RINGED);
   const sides = bits => { let n = 0; for (; bits; bits &= bits - 1) n++; return n; }; // of the twelve parts of a ring, how many have colour
   // The one white ring on the minimap is always me, whatever my face looks like under it.
   const AWAY = [11, 12].flatMap(turn), PALE = [], INNER = []; for (let y = -9; y <= 9; y++) for (let x = -9; x <= 9; x++) { const r = Math.hypot(x, y); if (r >= 6.6 && r <= 8.6) PALE.push([x, y, 1 << Math.floor((Math.atan2(y, x) / Math.PI + 1) * 7.999)]); if (r <= 5.2) INNER.push([x, y]); }
+  const PALE_ = flatly(PALE);
   // How much of a spot is plain grey floor. A portrait has next to none of it.
   const plain = (data, x, y) => { let floor = 0; for (const [a, b] of DISC) { const p = ((y + b) * SIZE + x + a) * 4, high = Math.max(data[p], data[p + 1], data[p + 2]); if (high - Math.min(data[p], data[p + 1], data[p + 2]) < 18 && ((high > 100 && high < 138) || (high > 156 && high < 216))) floor++; } return floor / DISC.length; };
   // How well one face fits at a spot.
@@ -246,13 +261,14 @@
     const share = (a, b, c, d) => { let hits = 0, n = 0; for (let v = Math.round(y + c * size); v <= y + d * size; v++) for (let u = Math.round(x + a * size); u <= x + b * size; u++) if (u >= 0 && v >= 0 && u < SIZE && v < SIZE) { n++; if (pale[v * SIZE + u]) hits++; } return n ? hits / n : 0; };
     return share(-14, 14, -14, -10) > .4 && share(-6, 6, 8, 13) > .45 && share(-18, -13, 8, 14) < .25 && share(13, 18, 8, 14) < .25;
   });
-  const self = (data, stands, face, spots = []) => {
+  const self = (data, stands, face, spots = [], near = null) => {
     const pale = new Uint8Array(SIZE * SIZE), light = new Float32Array(SIZE * SIZE), found = []; for (let i = 0; i < pale.length; i++) { const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2]; const least = Math.min(r, g, b); pale[i] = least > 205 ? 2 : least > 184 ? 1 : 0; light[i] = r * .3 + g * .6 + b * .1; }
+    const much = new Uint32Array((SIZE + 1) * (SIZE + 1)); for (let y = 0; y < SIZE; y++) for (let x = 0, row = 0; x < SIZE; x++) { if (pale[y * SIZE + x]) row++; much[(y + 1) * (SIZE + 1) + x + 1] = much[y * (SIZE + 1) + x + 1] + row; }
     const sign = badged(pale, spots), badge = (x, y) => sign && Math.abs(x - sign.x) < 24 * sign.size && Math.abs(y - sign.y) < 26 * sign.size;
     // Icons of utility sit on a navy disc. My hair can be as dark, but is never bluish.
     const icon = (x, y) => { let navy = 0; for (const [a, b] of RIM) { const p = ((y + b) * SIZE + x + a) * 4; if (Math.max(data[p], data[p + 1], data[p + 2]) < 78 && data[p + 2] >= data[p] + 3) navy++; } return navy > RIM.length * .45; };
     for (let y = 12; y < SIZE - 12; y++) for (let x = 12; x < SIZE - 12; x++) {
-      if ((y < 62 && x > 130) || Math.hypot(x - SIZE / 2, y - SIZE / 2) > 188) continue; let w = 0, round = 0, pure = 0; for (const [a, b, part] of PALE) { const i = (y + b) * SIZE + x + a; if (pale[i]) { w++; round |= part; if (pale[i] > 1) pure++; } } w /= PALE.length; pure /= PALE.length; const whole = w >= .45 && sides(round) >= 13; if (!whole && (!face || w < .3 || pure < .14 || sides(round) < 8 || AWAY.filter(([a, b]) => pale[(y + b) * SIZE + x + a]).length > AWAY.length * .22)) continue;
+      if ((near && !near[y * SIZE + x]) || (y < 62 && x > 130) || Math.hypot(x - SIZE / 2, y - SIZE / 2) > 188) continue; { const c = (y - 8) * (SIZE + 1), d = (y + 9) * (SIZE + 1); if (much[d + x + 9] - much[c + x + 9] - much[d + x - 8] + much[c + x - 8] < PALE.length * (face ? .3 : .45)) continue; } let w = 0, round = 0, pure = 0; for (let k = 0, at = y * SIZE + x; k < PALE_.n; k++) { const i = at + PALE_.step[k]; if (pale[i]) { w++; round |= PALE_.part[k]; if (pale[i] > 1) pure++; } } w /= PALE.length; pure /= PALE.length; const whole = w >= .45 && sides(round) >= 13; if (!whole && (!face || w < .3 || pure < .14 || sides(round) < 8 || AWAY.filter(([a, b]) => pale[(y + b) * SIZE + x + a]).length > AWAY.length * .22)) continue;
       let inside = 0, sum = 0, square = 0; for (const [a, b] of INNER) { const i = (y + b) * SIZE + x + a; inside += pale[i] ? 1 : 0; sum += light[i]; square += light[i] * light[i]; } inside /= INNER.length; if (inside > (whole ? .15 : .08) || Math.sqrt(square / INNER.length - (sum / INNER.length) ** 2) < (whole ? 17 : 20) || !stands(x, y) || badge(x, y) || icon(x, y)) continue;
       // A rough recording leaves gaps in the ring. Then my face has to help.
       const like = face ? fits(data, x, y, face) : 0, fit = Math.max(0, like); if (like < -.25 || (!whole && ((w * .8 + fit < .32 && pure < .2) || plain(data, x, y) > .42))) continue; found.push({ x, y, score: w - inside * .6 + fit * .55 + pure * .5 });
@@ -283,10 +299,10 @@
     }
     for (const item of all.sort((a, b) => b.score - a.score)) if (!got.some(other => other.id === item.id || Math.hypot(other.x - item.x, other.y - item.y) < 9)) got.push(item); return got;
   };
-  const crew = (data, faces, map, eyes = '', spots = []) => {
+  const crew = (data, faces, map, eyes = '', spots = [], nearby = null) => {
     // A player's icon is always on the floor. Half a step of slack covers someone pressed against a wall.
-    const stands = (x, y) => { if (!map) return true; const at = map.place({ x: (x + .5) / SIZE * UNIT, y: (y + .5) / SIZE * UNIT }); return map.ground(at, 1) > .25 && map.ground(at, 2) > .36; }, ring = self(data, stands, faces.find(face => face.id === eyes), spots), known = ring && faces.some(face => face.id === eyes);
-    const teal = new Uint8Array(SIZE * SIZE), white = new Uint8Array(SIZE * SIZE), spiked = new Uint8Array(SIZE * SIZE), all = [], owns = [], whole = [], hud = (x, y) => y < 62 && x > 130;
+    const stands = (x, y) => { if (!map) return true; const at = map.place({ x: (x + .5) / SIZE * UNIT, y: (y + .5) / SIZE * UNIT }); return map.ground(at, 1) > .25 && map.ground(at, 2) > .36; }, ring = self(data, stands, faces.find(face => face.id === eyes), spots, nearby), known = ring && faces.some(face => face.id === eyes);
+    const teal = new Uint8Array(SIZE * SIZE), white = new Uint8Array(SIZE * SIZE), spiked = new Uint8Array(SIZE * SIZE), all = [], owns = [], whole = [], rings = [], hud = (x, y) => y < 62 && x > 130;
     for (let i = 0; i < teal.length; i++) { const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2]; if (g > 115 && b > 100 && g - r > 40 && Math.abs(g - b) < 70 && (g > 165 || r > 50)) teal[i] = 1; else if (Math.min(r, g, b) > 188) white[i] = 1; else if (r > 140 && g > 130 && r - b > 75 && Math.abs(r - g) < 50) spiked[i] = 1; }
     const sign = badged(white, spots); if (sign) for (let y = Math.max(0, Math.round(sign.y - 21 * sign.size)); y < sign.y + 24 * sign.size; y++) for (let x = Math.round(sign.x - 23 * sign.size); x <= sign.x + 23 * sign.size; x++) white[y * SIZE + x] = 0;
     const pixel = (x, y, c) => data[(y * SIZE + x) * 4 + c];
@@ -299,16 +315,16 @@
     // How well a face fits, going by only some of its pixels.
     const partly = (x, y, face, seen) => { let fit = 0, one = 0, two = 0; for (let c = 0; c < 3; c++) { let m = 0, n = 0; for (const i of seen) { m += pixel(x + DISC[i][0], y + DISC[i][1], c); n += face.look[i * 3 + c]; } m /= seen.length; n /= seen.length; for (const i of seen) { const p = pixel(x + DISC[i][0], y + DISC[i][1], c) - m, q = face.look[i * 3 + c] - n; fit += p * q; one += p * p; two += q * q; } } return Math.sqrt(one / seen.length / 3) < 14 ? 0 : fit / (Math.sqrt(one * two) || 1); };
     // Blur can move a face a pixel or two off the middle of its ring, so a broken ring is also looked for right beside it.
-    const kept = new Map(), ringAt = (x, y) => { const key = y * SIZE + x; let got = kept.get(key); if (!got) { let n = 0, bits = 0; for (const [a, b, part] of RINGED) if (teal[(y + b) * SIZE + x + a]) { n++; bits |= part; } kept.set(key, got = [n / RINGED.length, bits]); } return got; };
+    const kept = new Map(), ringAt = (x, y) => { const key = y * SIZE + x; let got = kept.get(key); if (!got) { let n = 0, bits = 0; for (let k = 0; k < RING_.n; k++) if (teal[key + RING_.step[k]]) { n++; bits |= RING_.part[k]; } kept.set(key, got = [n / RINGED.length, bits]); } return got; };
     for (let y = 12; y < SIZE - 12; y++) for (let x = 12; x < SIZE - 12; x++) {
-      if (colour(x, y) < RINGED.length * .08 || Math.hypot(x - SIZE / 2, y - SIZE / 2) > 186) continue; let t = 0, w = 0, around = 0, pale = 0, bomb = 0; for (const [a, b, part] of RINGED) { const i = (y + b) * SIZE + x + a; if (teal[i]) { t++; around |= part; } else if (white[i]) { w++; pale |= part; } else if (spiked[i]) bomb |= part; } // the spike covers part of the ring of who carries it
+      if ((nearby && !nearby[y * SIZE + x]) || colour(x, y) < RINGED.length * .08 || Math.hypot(x - SIZE / 2, y - SIZE / 2) > 186) continue; let t = 0, w = 0, around = 0, pale = 0, bomb = 0; for (let k = 0, at = y * SIZE + x; k < RING_.n; k++) { const i = at + RING_.step[k]; if (teal[i]) { t++; around |= RING_.part[k]; } else if (white[i]) { w++; pale |= RING_.part[k]; } else if (spiked[i]) bomb |= RING_.part[k]; } // the spike covers part of the ring of who carries it
       t /= RINGED.length; w /= RINGED.length;
       const mine = w >= (bomb ? .22 : .3) && w > t && sides(pale | bomb) >= 9; let weak = !mine && (t < .22 || sides(around | (around ? bomb : 0)) < 7); const thin = weak; if (weak && x > 14 && y > 14 && x < SIZE - 15 && y < SIZE - 15) { for (const [a, b] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-2, 2], [2, -2], [-2, -2], [2, 2]]) { const [n, bits] = ringAt(x + a, y + b); if (n > t) { t = n; around = bits; } } weak = t < .22 || sides(around | (around ? bomb : 0)) < 7; } if (hud(x, y) || (weak && (t < .08 || sides(around | bomb) < 3)) || (mine && ring) || (ring && Math.hypot(x - ring.x, y - ring.y) < 4) || !stands(x, y)) continue; const spill = mine ? 0 : scenery(x, y); if (spill > .52) continue;
       let sum = 0, square = 0; for (const [a, b] of DISC) { const p = ((y + b) * SIZE + x + a) * 4, l = data[p] * .3 + data[p + 1] * .6 + data[p + 2] * .1; sum += l; square += l * l; } if (Math.sqrt(square / DISC.length - (sum / DISC.length) ** 2) < (mine ? 24 : 16)) continue;
       const seen = look((a, b, out, i) => { const p = ((y + b) * SIZE + x + a) * 4; for (let c = 0; c < 3; c++) out[i + c] = data[p + c]; });
       const clear = bomb ? DISC.map((_, i) => i).filter(i => !spiked[(y + DISC[i][1]) * SIZE + x + DISC[i][0]]) : DISC, some = clear.length < DISC.length && clear.length > DISC.length * .5;
       const marks = faces.map(face => { if (some) return partly(x, y, face, clear); let fit = 0; for (let i = 0; i < seen.length; i++) fit += seen[i] * face.look[i]; return fit; }), order = [...marks].sort((a, b) => b - a), ahead = thin ? portrait(x, y) ? order[0] - Math.max(0, order[1] ?? 0) : 0 : 0;
-      const clean = !mine && !weak && t > .42 && spill < .13; if (clean) whole.push([x, y]); let floor = -1; for (const [k, face] of faces.entries()) { if ((eyes && (ring || mine) && mine !== (face.id === eyes)) || (known && face.id === eyes)) continue; const fit = marks[k]; if (eyes && !mine && face.id === eyes) { if (fit > .55 || (fit > .36 && t > .4 && sides(around) >= 9)) owns.push({ id: face.id, x, y, mine: true, score: fit + t * .3, sure: .36 }); continue; } if (fit > (mine ? .5 : thin && !weak ? (spill < .25 && marks[k] === order[0] && ahead > .15 ? .44 : .6) : weak ? (spill < .25 && faces.length > 1 && marks[k] === order[0] && ahead > .2 ? (t < .12 ? .6 : ahead > .3 ? .4 : .48) : t < .12 ? 2 : .66) : clean ? .1 : .3 + Math.max(0, spill - .15) * .8)) all.push({ id: face.id, x, y, mine, fit, score: (clean ? Math.max(.27, fit) : fit) - (marks[k] < order[0] - .08 ? .1 : 0) - .25 * (floor < 0 ? floor = plain(data, x, y) : floor) + .35 * Math.min(.6, mine ? w : t) + (clean ? .2 : !mine && t > .4 && sides(around) >= 9 ? .1 : 0) - (thin ? ahead ? .05 : .16 : 0), weak: thin, own: (!thin || (ahead > .28 && fit > .6)) && fit === order[0] && fit - Math.max(0, order[1] ?? 0) > .2 }); }
+      const clean = !mine && !weak && t > .42 && spill < .13; if (clean) whole.push([x, y]); if (!mine && t > .32 && spill < .32 && sides(around) >= 9 && portrait(x, y)) rings.push({ x, y, t, marks }); let floor = -1; for (const [k, face] of faces.entries()) { if ((eyes && (ring || mine) && mine !== (face.id === eyes)) || (known && face.id === eyes)) continue; const fit = marks[k]; if (eyes && !mine && face.id === eyes) { if (fit > .55 || (fit > .36 && t > .4 && sides(around) >= 9)) owns.push({ id: face.id, x, y, mine: true, score: fit + t * .3, sure: .36 }); continue; } if (fit > (mine ? .5 : thin && !weak ? (spill < .25 && marks[k] === order[0] && ahead > .15 ? .44 : .6) : weak ? (spill < .25 && faces.length > 1 && marks[k] === order[0] && ahead > .2 ? (t < .12 ? .6 : ahead > .3 ? .4 : .48) : t < .12 ? 2 : .66) : clean ? .1 : .3 + Math.max(0, spill - .15) * .8)) all.push({ id: face.id, x, y, mine, fit, ring: mine ? w : t, score: (clean ? Math.max(.27, fit) : fit) - (marks[k] < order[0] - .08 ? .1 : 0) - .25 * (floor < 0 ? floor = plain(data, x, y) : floor) + .35 * Math.min(.6, mine ? w : t) + (clean ? .2 : !mine && t > .4 && sides(around) >= 9 ? .1 : 0) - (thin ? ahead ? .05 : .16 : 0), weak: thin, own: (!thin || (ahead > .28 && fit > .6)) && fit === order[0] && fit - Math.max(0, order[1] ?? 0) > .2 }); }
     }
     if (known) all.push({ id: eyes, x: ring.x, y: ring.y, mine: true, score: 9 });
     else if (ring) { const seen = look((a, b, out, i) => { const p = ((ring.y + b) * SIZE + ring.x + a) * 4; for (let c = 0; c < 3; c++) out[i + c] = data[p + c]; }); for (const face of faces) { let fit = 0; for (let i = 0; i < seen.length; i++) fit += seen[i] * face.look[i]; all.push({ id: face.id, x: ring.x, y: ring.y, mine: true, score: 1 + fit }); } }
@@ -326,13 +342,14 @@
     for (const face of faces) if (!got.some(item => item.id === face.id)) { const item = all.filter(other => other.id === face.id && other.own && other.score > .6 && !(other.mine && got.some(one => one.mine))).sort((a, b) => b.score - a.score)[0]; if (item && got.every(other => { const far = Math.hypot(other.x - item.x, other.y - item.y); return far > 5.5; })) got.push({ ...item }); }
     // Whoever is alive but not found stands under someone else. Look again with only the part of the face that still shows.
     const pastel = i => { const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2]; return g > 105 && g - r > 20 && b > r - 8 && g - b < 60 && b - g < 30; };
-    const claimed = (x, y) => got.some(other => (other.x - x) ** 2 + (other.y - y) ** 2 < 90);
+    // Marked once per search: 1 beside someone already found, 2 right under them.
+    const zones = new Uint8Array(SIZE * SIZE), shade = () => { zones.fill(0); for (const other of got) for (let y = Math.max(0, Math.floor(other.y) - 10); y <= Math.min(SIZE - 1, other.y + 10); y++) for (let x = Math.max(0, Math.floor(other.x) - 10); x <= Math.min(SIZE - 1, other.x + 10); x++) { const far = (other.x - x) ** 2 + (other.y - y) ** 2; if (far < 64) zones[y * SIZE + x] = 2; else if (far < 90 && !zones[y * SIZE + x]) zones[y * SIZE + x] = 1; } };
     const beside = (x, y) => !map || stands(x, y) || map.ground(map.place({ x: (x + .5) / SIZE * UNIT, y: (y + .5) / SIZE * UNIT }), 3) > .15;
-    const covered = (x, y) => got.some(other => (other.x - x) ** 2 + (other.y - y) ** 2 < 64);
+    const covered = (x, y) => zones[y * SIZE + x] === 2;
     for (let left = faces.filter(face => !got.some(item => item.id === face.id)); left.length;) {
-      const taken = got.some(other => other.mine); let best = null, guess = null; for (let y = 12; y < SIZE - 12; y++) for (let x = 12; x < SIZE - 12; x++) {
-        if (colour(x, y) < 3 || hud(x, y) || Math.hypot(x - SIZE / 2, y - SIZE / 2) > 186) continue; const near = got.some(other => Math.hypot(other.x - x, other.y - y) < 17); if (got.some(other => Math.hypot(other.x - x, other.y - y) < 3)) continue;
-        let t = 0, w = 0, open = 0, around = 0; for (const [a, b, part] of RINGED) { if (covered(x + a, y + b)) continue; open++; if (claimed(x + a, y + b)) continue; const i = (y + b) * SIZE + x + a; if (teal[i] || (near && pastel(i))) { t++; around |= part; } else if ((white[i] && !taken) || spiked[i]) { w++; around |= part; } }
+      shade(); const taken = got.some(other => other.mine); let best = null, guess = null; for (let y = 12; y < SIZE - 12; y++) for (let x = 12; x < SIZE - 12; x++) {
+        if ((nearby && !nearby[y * SIZE + x]) || colour(x, y) < 3 || hud(x, y) || Math.hypot(x - SIZE / 2, y - SIZE / 2) > 186) continue; const near = got.some(other => Math.hypot(other.x - x, other.y - y) < 17); if (got.some(other => Math.hypot(other.x - x, other.y - y) < 3)) continue;
+        let t = 0, w = 0, open = 0, around = 0; for (let k = 0, at = y * SIZE + x; k < RING_.n; k++) { const i = at + RING_.step[k]; if (zones[i] === 2) continue; open++; if (zones[i]) continue; if (teal[i] || (near && pastel(i))) { t++; around |= RING_.part[k]; } else if ((white[i] && !taken) || spiked[i]) { w++; around |= RING_.part[k]; } }
         const ring = open > 12 ? Math.max(t, w) / open : 0; if (ring < (near ? (open > RINGED.length * .75 ? .26 : open > RINGED.length * .5 ? .19 : .15) : .24) || sides(around) < (near ? 3 : 7) || (w > t && got.some(other => other.mine)) || !(near ? beside(x, y) : stands(x, y)) || (!near && scenery(x, y) > .3)) continue;
         const seen = []; DISC.forEach(([a, b], i) => { if (!covered(x + a, y + b) && !spiked[(y + b) * SIZE + x + a]) seen.push(i); }); if (seen.length < DISC.length * .28) continue;
         let bare = 0; for (const i of seen) { const p = ((y + DISC[i][1]) * SIZE + x + DISC[i][0]) * 4, high = Math.max(data[p], data[p + 1], data[p + 2]); if (high - Math.min(data[p], data[p + 1], data[p + 2]) < 18 && ((high > 100 && high < 138) || (high > 156 && high < 216))) bare++; } bare /= seen.length;
@@ -356,7 +373,10 @@
       // Completely covered: right beside whoever is on top, and the board says it is a guess.
       best ||= guess && { ...guess, guess: true }; if (!best) { const on = got.find(item => item.mine) || got[0]; if (!on) break; best = { id: left[0].id, x: on.x + 5, y: on.y + 3, mine: false, score: 0, guess: true }; } got.push(best); left = left.filter(face => face.id !== best.id);
     }
-    return got.map(({ id, x, y, mine, score, sure = Math.max(.2, Math.min(1, (score - .3) / .45)), guess = false }) => ({ id, guess, sure: guess ? .12 : sure, side: mine ? 'me' : 'team', score, x: Math.round((x + .5) / SIZE * UNIT), y: Math.round((y + .5) / SIZE * UNIT) }));
+    // A whole ring is somebody, even when the face in it is too unclear to say who. Whoever follows the game over time can tell.
+    const spare = rings.sort((a, b) => b.t - a.t).reduce((list, item) => { if (!list.some(other => Math.hypot(other.x - item.x, other.y - item.y) < 7)) list.push(item); return list; }, []), somebody = spare.flatMap(({ x, y, t, marks }) => faces.flatMap((face, k) => face.id === eyes ? [] : [{ id: face.id, x, y, ring: t, score: .5 + Math.max(-.3, marks[k]) * .5 }]));
+    const others = faces.flatMap(face => all.filter(item => item.id === face.id && !item.mine === (face.id !== eyes)).sort((a, b) => b.score - a.score).reduce((list, item) => { if (list.length < 4 && !list.some(other => Math.hypot(other.x - item.x, other.y - item.y) < 10)) list.push(item); return list; }, [])).concat(somebody).map(({ id, x, y, score, ring = .5 }) => ({ id, x: Math.round((x + .5) / SIZE * UNIT), y: Math.round((y + .5) / SIZE * UNIT), score, ring }));
+    return Object.assign(got.map(({ id, x, y, mine, score, ring = .5, sure = Math.max(.2, Math.min(1, (score - .3) / .45)), guess = false }) => ({ id, guess, sure: guess ? .12 : sure, side: mine ? 'me' : 'team', score, ring, x: Math.round((x + .5) / SIZE * UNIT), y: Math.round((y + .5) / SIZE * UNIT) })), { others });
   };
 
   // Which ability a small icon shows, out of the ones the agents on that side have. Given as see-through pictures, MARK pixels wide.
@@ -372,6 +392,18 @@
 
   // Whose eyes these are, played or spectated: the four abilities at the bottom of the screen belong to that agent.
   const bar = ({ wide, shape }) => [-.1574, -.0525, .0522, .1569].map(off => ({ x: .5 + off * wide / shape, y: .93, w: .0232 * wide / shape, h: .0232 }));
+  // Under each of them is a turquoise line for the charges that are left. It turns grey when they are used.
+  const chargeLines = ({ wide, shape }) => [-.1574, -.0525, .0522, .1569].map(off => ({ x: .5 + off * wide / shape, y: .9703, w: .034 * wide / shape, h: .0042 }));
+  const left = data => { let on = 0, grey = 0; for (let x = 0; x < MARK; x++) { let teal = 0, dull = 0; for (let y = 3; y < MARK - 3; y++) { const p = (y * MARK + x) * 4, r = data[p], g = data[p + 1], b = data[p + 2]; if (g > 120 && g - r > 45 && b - r > 15) teal++; else if (Math.max(r, g, b) - Math.min(r, g, b) < 40 && g > 95) dull++; } if (teal >= 3) on++; else if (dull >= 3) grey++; } return on + grey < MARK * .7 ? null : on / (on + grey); };
+  // Everything one reading looks at, packed into one small picture: far less to hand over than a whole frame.
+  const WHOLE = { x: .5, y: .5, w: .5, h: .42 }, PACK = { w: SIZE * 2 + 44, h: SIZE }, pack = place => [[place, SIZE, 0, 0], [closeUp(place), SIZE, SIZE, 0], ...slots(place).map((slot, i) => [slot, SLOT, SIZE * 2, i * SLOT]), ...[...bar(place), ...chargeLines(place), WHOLE].map((spot, i) => [spot, MARK, SIZE * 2 + 30, i * MARK])].map(([spot, size, u, v]) => ({ spot, size, u, v }));
+  // A flash turns the whole screen white.
+  const blind = data => { let n = 0; for (let i = 0; i < data.length; i += 4) if (Math.min(data[i], data[i + 1], data[i + 2]) > 212) n++; return n / (data.length / 4) > .82; };
+  // Where someone looks is a lighter grey on the floor in front of them. Gives an angle on the minimap.
+  const facing = (data, x, y) => {
+    const seen = new Float32Array(36), size = new Float32Array(36); for (let t = 0; t < 36; t++) for (let r = 10; r <= 27; r += 1) { const a = t / 18 * Math.PI, u = Math.round(x + Math.cos(a) * r), v = Math.round(y + Math.sin(a) * r); if (u < 0 || v < 0 || u >= SIZE || v >= SIZE) continue; const p = (v * SIZE + u) * 4, high = Math.max(data[p], data[p + 1], data[p + 2]), low = Math.min(data[p], data[p + 1], data[p + 2]); if (high - low < 26 && low > 104 && high < 226) size[t]++; if (high - low < 26 && low > 150 && high < 226) seen[t]++; }
+    let a = 0, b = 0, all = 0; for (let t = 0; t < 36; t++) { const w = size[t] > 3 ? seen[t] / 18 : 0; a += Math.cos(t / 18 * Math.PI) * w; b += Math.sin(t / 18 * Math.PI) * w; all += w; } return all > 1.2 && Math.hypot(a, b) / all > .5 ? Math.atan2(b, a) : null;
+  };
   const viewer = (parts, marks) => {
     const seen = parts.map(data => flat(INK.map(([x, y]) => { const p = ((y + 6) * MARK + x + 6) * 4; return Math.min(data[p], data[p + 1], data[p + 2]); }))), sums = {};
     for (const mark of marks) { const [agent, slot] = mark.id.split('.'); if (!seen[slot]) continue; sums[agent] = (sums[agent] || 0) + Math.max(0, mark.look.reduce((sum, value, i) => sum + value * seen[slot][i], 0)); }
@@ -415,19 +447,24 @@
   // Some icons are see-through, so their disc is only dark next to what is around it. These have to match an ability clearly.
   const hoop = (r, n) => Array.from({ length: n }, (_, i) => [Math.round(Math.cos(i / n * Math.PI * 2) * r), Math.round(Math.sin(i / n * Math.PI * 2) * r)]), HALO = [hoop(6.6, 28), hoop(8, 28)], BEYOND = [hoop(10, 28), hoop(11.4, 28)];
   const faint = data => {
-    const high = (x, y) => { const p = (y * SIZE + x) * 4; return Math.max(data[p], data[p + 1], data[p + 2]); }, low = (x, y) => { const p = (y * SIZE + x) * 4; return Math.min(data[p], data[p + 1], data[p + 2]); }, found = [];
-    for (let y = 16; y < SIZE - 16; y++) for (let x = 16; x < SIZE - 16; x++) {
-      if (Math.hypot(x - SIZE / 2, y - SIZE / 2) > SIZE * .45 || (high(x, y - 7) < 100) + (high(x, y + 7) < 100) + (high(x - 7, y) < 100) + (high(x + 7, y) < 100) < 2) continue; let best = 0; for (const size of [0, 1]) { let dark = 0, sum = 0; for (const [a, b] of HALO[size]) { const v = high(x + a, y + b); if (v < 100) dark++; sum += Math.min(v, 160); } if (dark < 20) continue; let out = 0; for (const [a, b] of BEYOND[size]) if (high(x + a, y + b) > sum / 28 + 22) out++; if (out >= 14) best = Math.max(best, dark + out / 2); }
+    const bright = new Uint8Array(SIZE * SIZE); for (let i = 0; i < bright.length; i++) bright[i] = Math.max(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]); const high = (x, y) => bright[y * SIZE + x], low = (x, y) => { const p = (y * SIZE + x) * 4; return Math.min(data[p], data[p + 1], data[p + 2]); }, found = [], limit = (SIZE * .45) ** 2, down = 7 * SIZE;
+    for (let y = 16; y < SIZE - 16; y++) for (let x = 16, i = y * SIZE + 16; x < SIZE - 16; x++, i++) {
+      if ((bright[i - down] < 100) + (bright[i + down] < 100) + (bright[i - 7] < 100) + (bright[i + 7] < 100) < 2 || (x - SIZE / 2) ** 2 + (y - SIZE / 2) ** 2 > limit) continue; let best = 0; for (const size of [0, 1]) { let dark = 0, sum = 0; for (const [a, b] of HALO[size]) { const v = high(x + a, y + b); if (v < 100) dark++; sum += Math.min(v, 160); } if (dark < 20) continue; let out = 0; for (const [a, b] of BEYOND[size]) if (high(x + a, y + b) > sum / 28 + 22) out++; if (out >= 14) best = Math.max(best, dark + out / 2); }
       if (!best) continue; let white = 0; for (const [a, b] of INK) if (low(x + a, y + b) > 150) white++; white /= INK.length; if (white > .14 && white < .72) found.push({ x, y, score: best });
     }
     return found.sort((a, b) => b.score - a.score).reduce((list, item) => { if (!list.some(other => Math.hypot(other.x - item.x, other.y - item.y) < 8)) list.push(item); return list; }, []);
   };
-  const scene = async ({ grab, width, height, pictures, hints = [], team = [], marks, kits = {}, spans = {} }) => {
+  // `last` is what the reading before this one left in `trail`: then the map is held where it was and everyone is looked for around
+  // their last spot, which takes a fraction of the time. `people` leaves utility out, `wide` looks for whoever was lost everywhere.
+  const scene = async ({ grab, width, height, pictures, hints = [], team = [], marks, kits = {}, spans = {}, last = null, place = null, people = false, wide = false, reach = 11 }) => {
     const plan = id => pictures.plans.filter(item => item.id === id), where = data => locate(data, SIZE, pictures.plans) || hints.filter(id => plan(id).length).reduce((got, id) => got || locate(data, SIZE, plan(id)), null);
-    const found = find(place => grab(place, SIZE), width, height, where); if (!found) return null; const data = grab(found.place, SIZE), map = where(data); if (!map) return { map: '', tokens: [], hidden: [], alive: { team: [], foe: [] } };
+    const again = last && grab(last.place, SIZE), found = last ? { place: last.place, tokens: [] } : place ? { place, tokens: tokensOf(merge(read(grab(place, SIZE)), read(grab(closeUp(place), SIZE)))) } : find(place => grab(place, SIZE), width, height, where); if (!found) return null; const data = again || grab(found.place, SIZE), map = last ? hold(data, plan(last.map)[0], last) : where(data); if (!map) return last ? null : { map: '', tokens: [], hidden: [], alive: { team: [], foe: [] } };
+    if (last && !people) found.tokens = tokensOf(read(data, true));
     const up = { team: [], foe: [] }; for (const slot of slots(found.place)) { const id = alive(grab(slot, SLOT), pictures.heads, slot.side === 'foe'); if (id) up[slot.side].push(id); }
     const eyes = up.team.length ? viewer(bar(found.place).map(spot => grab(spot, MARK)), await marks(up.team)) : '', faces = ids => pictures.faces.filter(face => ids.includes(face.id)), person = token => token.kind === 'agent' && token.from; let tokens = found.tokens;
-    if (up.team.length) tokens = [...crew(data, faces(up.team), map, eyes, badges(found.place)).map(({ id, side, x, y, guess, sure }) => ({ kind: 'agent', what: id, side, x, y, guess, sure })), ...tokens.filter(token => !person(token) || token.side === 'foe')];
+    let nearby = null; if (last && !(wide && up.team.some(id => !last.spots[id] || last.lost.includes(id)))) { nearby = new Uint8Array(SIZE * SIZE); for (const id of up.team) if (last.spots[id]) { const spot = map.unplace(last.spots[id]), u = Math.round(spot.x / UNIT * SIZE - .5), v = Math.round(spot.y / UNIT * SIZE - .5); for (let y = Math.max(0, v - reach); y <= Math.min(SIZE - 1, v + reach); y++) for (let x = Math.max(0, u - reach); x <= Math.min(SIZE - 1, u + reach); x++) nearby[y * SIZE + x] = 1; } }
+    const squad = up.team.length ? crew(data, faces(up.team), map, eyes, badges(found.place), nearby) : null, turned = Math.atan2(map.place({ x: UNIT * .6, y: UNIT / 2 }).y - map.place({ x: UNIT / 2, y: UNIT / 2 }).y, map.place({ x: UNIT * .6, y: UNIT / 2 }).x - map.place({ x: UNIT / 2, y: UNIT / 2 }).x);
+    if (squad) tokens = [...squad.map(({ id, side, x, y, guess, sure, ring }) => ({ kind: 'agent', what: id, side, x, y, guess, sure, ring })), ...tokens.filter(token => !person(token) || token.side === 'foe')];
     else { const people = tokens.filter(token => person(token) && token.side !== 'foe'), names = who(data, people.map(token => token.from), pictures.faces); people.forEach((token, i) => { token.what = names[i]; }); tokens = tokens.filter(token => { if (!people.includes(token) || token.what) return true; const u = Math.round(token.from.x / UNIT * SIZE - .5), v = Math.round(token.from.y / UNIT * SIZE - .5); let white = 0; for (const [x, y] of CORE) { const p = ((v + y) * SIZE + u + x) * 4; if (Math.min(data[p], data[p + 1], data[p + 2]) > 150) white++; } return white < CORE.length * .5; }); }
     // An enemy icon is one of the enemies still alive. Anything left over was not a person.
     const units = value => Math.round((value + .5) / SIZE * UNIT), pix = value => value / UNIT * SIZE - .5, held = carried(data, tokens.filter(token => token.kind === 'agent' && token.side !== 'foe').map(({ x, y }) => ({ x: pix(x), y: pix(y) })));
@@ -445,10 +482,10 @@
       token.what = (near.length && which(data, spot, await marks(near), .42, .05)) || (wider.length && which(data, spot, await marks(wider), .5, .08)) || which(data, spot, await marks(pictures.faces.map(face => face.id)), .62, .08) || '';
     }
     // Some belong to someone who has died since, so a clearly better match from anyone else wins.
-    if (up.team.length) { const own = await marks([...new Set([...up.team, ...team])]), any = await marks(pictures.faces.map(face => face.id)); for (const { x, y, score } of faint(data)) { if (score < 32) continue; const token = { kind: 'utility', what: 'gadget', side: 'team', x: (x + .5) / SIZE * UNIT, y: (y + .5) / SIZE * UNIT }; if (tokens.some(other => (other.what || other.kind !== 'utility') && Math.hypot(other.x - token.x, other.y - token.y) < UNIT * .022)) continue; const what = map.ground(map.place(token), 2) > .25 && (which(data, token, any, .6, .08) || which(data, token, own, .5, .05)); if (what) tokens.push({ ...token, what }); } }
+    if (up.team.length && !people) { const own = await marks([...new Set([...up.team, ...team])]), any = await marks(pictures.faces.map(face => face.id)); for (const { x, y, score } of faint(data)) { if (score < 32) continue; const token = { kind: 'utility', what: 'gadget', side: 'team', x: (x + .5) / SIZE * UNIT, y: (y + .5) / SIZE * UNIT }; if (tokens.some(other => (other.what || other.kind !== 'utility') && Math.hypot(other.x - token.x, other.y - token.y) < UNIT * .022)) continue; const what = map.ground(map.place(token), 2) > .25 && (which(data, token, any, .6, .08) || which(data, token, own, .5, .05)); if (what) tokens.push({ ...token, what }); } }
     // Walls, on their exact line. A thin turquoise line straight up from my own icon is only where I am aiming.
     const pixel = token => ({ x: token.x / UNIT * SIZE - .5, y: token.y / UNIT * SIZE - .5 }), corner = map.place({ x: 0, y: 0 }), edge = map.place({ x: UNIT, y: 0 }), metre = SIZE / (Math.hypot(edge.x - corner.x, edge.y - corner.y) / UNIT * (spans[map.id] || 135)), here = tokens.map(pixel), abilities = ids => ids.flatMap(id => kits[id] || []), walls = [];
-    for (const strip of strips(data, map, here)) {
+    for (const strip of people ? [] : strips(data, map, here)) {
       const me = tokens.filter(token => token.side === 'me').map(pixel)[0], ends = [strip.line[0], strip.line.at(-1)]; if (strip.wide < 5.4 && strip.tone > 176 && strip.tone < 188 && Math.abs(ends[0][0] - ends[1][0]) < 5 && (!me || Math.min(...ends.map(([x]) => Math.abs(x - me.x))) < 14)) continue;
       const what = wallOf(strip, abilities(strip.foe ? (up.foe.length ? up.foe : pictures.faces.map(face => face.id)) : [...new Set([...up.team, ...team])]), metre), owner = tokens.find(token => token.kind === 'agent' && token.what === what.split('.')[0] && (token.side === 'foe') === strip.foe), from = owner && pixel(owner);
       if (what === 'wall') continue; const under = strip.line.map(([x, y]) => map.ground(map.place({ x: (x + .5) / SIZE * UNIT, y: (y + .5) / SIZE * UNIT }), 2)); if (under.reduce((a, b) => a + b, 0) / under.length < .4) continue; const line = from && Math.hypot(ends[1][0] - from.x, ends[1][1] - from.y) < Math.hypot(ends[0][0] - from.x, ends[0][1] - from.y) ? [...strip.line].reverse() : strip.line, real = line.map(([x, y]) => map.place({ x: (x + .5) / SIZE * UNIT, y: (y + .5) / SIZE * UNIT }));
@@ -466,14 +503,18 @@
     tokens = tokens.map(token => token.what === 'smoke' && (by || against) ? { ...token, what: (by || against).id, side: by ? 'team' : 'foe', turn: 270 } : token);
     const cloud = token => token.what === 'smoke' || (kits[token.what?.split('.')[0]] || []).some(ability => ability.id === token.what && ability.shape === 'smoke');
     tokens = tokens.filter(token => token.kind !== 'utility' || token.what).map(({ spot, ...token }) => ({ ...token, ...(spot || map.place(token)) })).concat(walls).filter(token => token.x >= 0 && token.y >= 0 && token.x <= UNIT && token.y <= UNIT && (token.guess || token.path || cloud(token) || map.onFloor(token)));
-    return { map: map.id, eyes, tokens: tokens.map(({ guess, ...token }) => token), alive: up, hidden: tokens.filter(token => token.guess).map(token => token.what) };
+    // What the next reading starts from. Someone who is only guessed at keeps the spot they were last really seen at.
+    const spots = {}; for (const token of tokens) if (token.kind === 'agent' && token.side !== 'foe' && token.what && up.team.includes(token.what)) spots[token.what] = token.guess && last?.spots[token.what] || { x: token.x, y: token.y }; if (last) for (const id of up.team) if (!spots[id] && last.spots[id]) spots[id] = last.spots[id];
+    const plans = plan(map.id)[0], trail = plans?.walls ? { place: found.place, map: map.id, score: map.score, angle: map.at.angle, fit: map.fit ?? settle(plans.walls, lines(data), map.at.angle, 1.158, [.0015], 1, true).fit, spots, lost: up.team.filter(id => !tokens.some(token => token.kind === 'agent' && token.what === id && token.side !== 'foe' && !token.guess && token.sure > .62 && (token.ring ?? 1) > .3)) } : null;
+    const live = last || trail ? { charges: chargeLines(found.place).map(spot => left(grab(spot, MARK))), flashed: blind(grab(WHOLE, MARK)), looks: Object.fromEntries((squad || []).filter(item => !item.guess).map(item => [item.id, facing(data, pix(item.x), pix(item.y))]).filter(([, angle]) => angle !== null).map(([id, angle]) => [id, (Math.round((angle + turned) * 180 / Math.PI) + 720) % 360])), others: (squad?.others || []).map(({ id, score, ring, ...spot }) => ({ id, score, ring, ...map.place(spot) })) } : {};
+    return { map: map.id, eyes, trail, ...live, tokens: tokens.map(({ guess, ring, ...token }) => ring === undefined || !trail ? token : { ...token, ring }), alive: up, hidden: tokens.filter(token => token.guess).map(token => token.what) };
   };
 
   // One moment from a few frames right around it. A rough recording smears some frames, and people cover each other for an instant.
   // The first frame is the moment itself. Everyone goes where most of the frames agree, and it counts most, then what is close to it.
   // Frames further away only help with whoever is fully covered: they are put between where they were seen before and after.
   const blend = frames => {
-    const [now] = frames, same = frames.filter(({ found }) => found.map === now.found.map), near = same.filter(({ off }) => Math.abs(off) < .45), far = same.filter(({ off }) => Math.abs(off) >= .45); if (same.length < 2) return { ...now.found, tokens: now.found.tokens.map(({ sure, ...token }) => token) };
+    const [now] = frames, same = frames.filter(({ found }) => found.map === now.found.map), near = same.filter(({ off }) => Math.abs(off) < .45), far = same.filter(({ off }) => Math.abs(off) >= .45); if (same.length < 2) return { ...now.found, tokens: now.found.tokens.map(({ sure, ring, ...token }) => token) };
     const HALF_SPAN = .35, REACH = 230, PACE = 620, person = token => token.kind === 'agent' && token.side !== 'foe' && token.what, gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), most = side => { const count = {}; for (const { found } of near) for (const id of found.alive[side]) count[id] = (count[id] || 0) + 1; return now.found.alive[side].length ? now.found.alive[side] : Object.keys(count).filter(id => count[id] * 2 > near.length); };
     const alive = { team: most('team'), foe: most('foe') }, views = {}; for (const { found, off } of near) if (found.eyes) views[found.eyes] = (views[found.eyes] || 0) + (off ? 1 : 1.5); const eyes = Object.keys(views).sort((a, b) => views[b] - views[a])[0] || '', tokens = [], hidden = [];
     for (const id of alive.team) {
@@ -481,7 +522,7 @@
       const together = (a, b) => gap(a.token, b.token) < REACH + PACE * Math.abs(a.off - b.off); let best = null; for (const one of seen) { const sum = seen.filter(other => together(one, other)).reduce((all, other) => all + other.weight, 0); if (!best || sum > best.sum + 1e-6) best = { one, sum }; }
       const group = seen.filter(other => together(best.one, other)).sort((a, b) => a.guess - b.guess || Math.abs(a.off) - Math.abs(b.off)), [first] = group, mid = group.find(item => !item.off), { token } = mid && gap(mid.token, first.token) < REACH + PACE * Math.abs(first.off) ? mid : first, { guess } = first;
       // When the frames do not agree, the moment itself decides, and it counts as a guess.
-      const own = seen.find(item => !item.off), torn = near.length > 2 && best.sum < seen.reduce((all, other) => all + other.weight, 0) * .5, { sure, ...clean } = torn && own ? own.token : token; let lost = guess || torn; tokens.push({ ...clean, side: id === eyes ? 'me' : 'team' });
+      const own = seen.find(item => !item.off), torn = near.length > 2 && best.sum < seen.reduce((all, other) => all + other.weight, 0) * .5, { sure, ring, ...clean } = torn && own ? own.token : token; let lost = guess || torn; tokens.push({ ...clean, side: id === eyes ? 'me' : 'team' });
       if (lost) { const sights = far.flatMap(({ found, off }) => found.hidden.includes(id) ? [] : found.tokens.filter(token => person(token) && token.what === id && (token.sure ?? 1) >= .6).map(token => ({ token, off }))).sort((a, b) => Math.abs(a.off) - Math.abs(b.off)), before = sights.find(({ off }) => off < 0), after = sights.find(({ off }) => off > 0), spot = tokens[tokens.length - 1];
         if (before && after) { const part = before.off / (before.off - after.off); for (const axis of ['x', 'y']) spot[axis] = Math.round(before.token[axis] + (after.token[axis] - before.token[axis]) * part); lost = false; } else if (sights.length) { spot.x = sights[0].token.x; spot.y = sights[0].token.y; lost = false; } }
       if (lost) hidden.push(id);
@@ -490,7 +531,7 @@
     const rest = found => found.tokens.filter(token => !person(token) || !alive.team.includes(token.what)), alike = (a, b) => a.kind === b.kind && (a.side || '') === (b.side || '') && (a.what || '') === (b.what || '') && gap(a, b) < (a.kind === 'agent' ? 700 : a.path ? 900 : 260), others = near.slice(1);
     const twice = (token, skip) => others.filter(other => other !== skip && rest(other.found).some(item => alike(item, token))).length; const kept = rest(now.found).filter(token => twice(token) > 0 || token.kind === 'spike' || (token.kind === 'agent' && token.what) || (token.kind === 'utility' && others.length < 2));
     for (const other of [...others].sort((a, b) => Math.abs(a.off) - Math.abs(b.off))) for (const token of rest(other.found)) if (!kept.some(item => alike(item, token) || (token.kind === 'spike' && item.kind === 'spike')) && twice(token, other) >= Math.max(1, Math.ceil(others.length / 2) - 1) && (token.kind !== 'agent' || (token.what && alive.foe.includes(token.what) && !kept.some(item => item.kind === 'agent' && item.side === token.side && item.what === token.what)))) kept.push(token);
-    return { ...now.found, eyes, alive, hidden, tokens: [...tokens, ...kept.map(({ sure, ...token }) => token)] };
+    return { ...now.found, eyes, alive, hidden, tokens: [...tokens, ...kept.map(({ sure, ring, ...token }) => token)] };
   };
 
   // The pictures of every map and agent, read once and kept. An agent's abilities are read when they are in the round.
@@ -505,6 +546,6 @@
     const read = (name, size) => canvasRead(base + name + '.webp', size);
     return { plans: await Promise.all(maps.map(async id => planOf(id, await read('map-' + id, GRID), await read('map-' + id, SIZE)))), faces: await Promise.all(agents.map(async id => faceOf(id, await read('agent-' + id, FACE)))), heads: await Promise.all(agents.map(async id => headOf(id, await read('agent-' + id, HEAD)))) };
   })().catch(() => { pictures = null; return null; });
-  const api = Object.freeze({ SIZE, UNIT, places, kind, read, find, merge, outline, trace, locate, GRID, planOf, match, FACE, faceOf, who, HEAD, SLOT, slots, headOf, alive, bar, viewer, crew, rivals, strips, faint, scene, blend, MARK, markOf, which, load, loadMarks });
+  const api = Object.freeze({ SIZE, UNIT, PACK, pack, places, kind, read, find, merge, outline, trace, locate, GRID, planOf, match, FACE, faceOf, who, HEAD, SLOT, slots, headOf, alive, bar, viewer, crew, rivals, strips, faint, scene, blend, MARK, markOf, which, load, loadMarks });
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else scope.KixotMinimap = api;
 })(globalThis);

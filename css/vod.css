@@ -303,7 +303,7 @@ li:hover > .row .row__tools, .row__tools:focus-within { opacity: 1; }
   .is-full .studio__bar { right: 0; bottom: 0; left: var(--rail); }
   .is-full.has-panel .studio__bar { left: calc(var(--rail) + var(--panel)); }
   .is-full .screen__remove, .is-full .screen__hint { top: 58px; }
-  .is-full.is-away > :not(.studio__stage, .tag-menu, .board) { opacity: 0; pointer-events: none; }
+  .is-full.is-away > :not(.studio__stage, .tag-menu, .board, .live) { opacity: 0; pointer-events: none; }
   .is-full.is-away:not(.is-tagging) .screen video { cursor: none; }
 }
 
