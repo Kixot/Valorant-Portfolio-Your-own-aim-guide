@@ -149,3 +149,5 @@
   .board__rail { flex-direction: row; padding: 6px; } .board__rail .rail-set { grid-auto-flow: column; } .board__rail .rail-btn { width: 40px; } .board__rail .rail-btn span, .board__rail .rail-btn kbd { display: none; }
   .board__bench { grid-template-columns: minmax(0, 1fr); gap: 8px; } .board .seg--side { flex-direction: row; } .bench__agents { display: flex; overflow: auto hidden; } .bench__agents .seat { flex: 0 0 40px; } .seat--spike { height: 40px; } .board__kit { flex-direction: row; padding: 8px; overflow: auto hidden; border: 0; } .kit__head { display: none; } .board__kit .seat { flex: 0 0 150px; min-height: 46px; }
 }
+/* A door on Lotus that is turning: nobody's utility, so it has no side and no ring of its own. */
+.token--utility.token--door { background: none; border: 0; width: calc(28px * var(--near, 1)); height: calc(28px * var(--near, 1)); } .doorway { display: block; width: 100%; height: 100%; pointer-events: none; }

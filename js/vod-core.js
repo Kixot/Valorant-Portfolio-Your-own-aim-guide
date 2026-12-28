@@ -94,7 +94,7 @@
       if (!item || !text(item.id, 80) || !/^[A-Za-z0-9_-]+$/.test(item.id) || ids.has(item.id) || !integer(item.x, 10000) || !integer(item.y, 10000)) bad();
       ids.add(item.id); const spot = { id: item.id, kind: item.kind, x: item.x, y: item.y };
       if (item.kind === 'spike') { if (item.state !== undefined) { if (!['planting', 'planted', 'defusing'].includes(item.state)) bad(); spot.state = item.state; } return spot; }
-      if (item.kind === 'agent' ? !(item.what === '' || AGENTS.some(agent => agent.id === item.what)) || !SIDES.includes(item.side) : item.kind !== 'utility' || !(item.what === 'gadget' || UTILITY.some(kind => kind.id === item.what) || abilityOf(item.what)) || !['team', 'foe'].includes(item.side)) bad();
+      if (item.kind === 'agent' ? !(item.what === '' || AGENTS.some(agent => agent.id === item.what)) || !SIDES.includes(item.side) : item.kind !== 'utility' || !(item.what === 'gadget' || item.what === 'door' || UTILITY.some(kind => kind.id === item.what) || abilityOf(item.what)) || !['team', 'foe'].includes(item.side)) bad();
       // Which way it points, and for utility that can be shorter its length in tenths of a metre.
       if (item.turn !== undefined) { if (!abilityOf(item.what)?.shape || !integer(item.turn, 359)) bad(); spot.turn = item.turn; }
       if (item.size !== undefined) { const { least = 0, size = 0 } = abilityOf(item.what) || {}; if (!least || !integer(item.size, size * 10) || item.size < least * 10) bad(); spot.size = item.size; }

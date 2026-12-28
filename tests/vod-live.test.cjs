@@ -98,3 +98,33 @@ test('an orange wall behind the clock is not a plant', () => {
   const story = live.weave(read(150, (t, i) => ({ tokens: [...duo, spike(2870, 3130, 'clove')] })).map((item, i) => { item.found.planted = [25, 32, 35, 48].includes(i); return item; }));
   assert.equal(story.plants.length, 0); assert.equal(live.at(story, 7).spike.state, undefined);
 });
+const cloud = (what, x, y) => ({ ...tool(what, x, y), cloud: true }), blue = { tone: 232, wide: 1.4 };
+test('a smoke is there from the moment it lands, even if nobody can see it on the minimap yet', () => {
+  const story = live.weave(read(100, t => ({ team: ['clove', 'omen'], tokens: [...duo, ...(t > 3.9 && t < 5.3 ? [tool('omen.orb', 5000 + (t < 4.5 ? 300 : 0), 5000)] : []), ...(t > 12 && t < 19 ? [cloud('omen.2', 5000, 5000)] : [])] }))), smokes = story.tools.filter(item => !item.fly);
+  assert.equal(smokes.length, 1); assert.equal(smokes[0].what, 'omen.2'); assert.ok(smokes[0].from > 4.8 && smokes[0].from < 6, String(smokes[0].from)); assert.ok(smokes[0].to > 18.5);
+});
+test('the next smoke on the same spot is its own, and belongs to whoever threw it', () => {
+  const story = live.weave(read(200, t => ({ team: ['harbor', 'omen'], eyes: 'harbor', tokens: [agent('harbor', 3000, 3000), agent('omen', 7000, 7000), ...((t > 2 && t < 17) || (t > 21 && t < 38) ? [cloud('omen.2', 5000, 5000)] : t > 20 && t < 20.7 ? [tool('harbor.2', 5000, 5000)] : [])] }))), smokes = story.tools.filter(item => !item.fly);
+  assert.deepEqual(smokes.map(item => item.what), ['omen.2', 'harbor.2']); assert.ok(smokes[0].to < 17.5 && smokes[1].from > 19.5);
+});
+test('a wall that cannot be read for a few seconds is still the same wall', () => {
+  const story = live.weave(read(150, t => ({ team: ['harbor', 'omen'], eyes: 'omen', tokens: [agent('omen', 7000, 7000), agent('harbor', 2800, 3000), ...((t > 3 && t < 14) || (t > 20 && t < 21.7) ? [{ ...tool('harbor.1', 3000, 3000), path: [[0, 0], [1000, 0], [2000, 300]], ...blue }] : [])] }))), walls = story.tools.filter(item => item.what === 'harbor.1');
+  assert.equal(walls.length, 1); assert.ok(walls[0].from < 3.4 && walls[0].to > 21.3);
+});
+test('the end of a wall that a smoke covers is drawn up to whoever put the wall there', () => {
+  const make = smoke => live.weave(read(80, t => ({ team: ['harbor', 'omen'], eyes: 'omen', tokens: [agent('omen', 7000, 7000), agent('harbor', 2000, 3000), ...(t > 4 && t < 14 ? [{ ...tool('harbor.1', 2800, 3000), path: [[0, 0], [1000, 0], [2000, 0]], ...blue }, ...(smoke ? [cloud('omen.2', 2600, 3000)] : [])] : [])] }))).tools.find(item => item.what === 'harbor.1').way[0].x;
+  assert.ok(make(true) < 2250, String(make(true))); assert.ok(Math.abs(make(false) - 2800) < 60, String(make(false)));
+});
+test('a ring seen whole for an instant shows, an icon taken for one does not', () => {
+  const make = whole => live.weave(read(60, t => ({ team: ['clove', 'sova'], tokens: [...duo.slice(0, 1), agent('sova', 7000, 7000), ...(t > 5.9 && t < 6.5 ? [{ ...tool('sova.2', 5000, 5000), ...(whole ? { whole } : {}) }] : [])] }))).tools.length;
+  assert.equal(make(true), 1); assert.equal(make(false), 0);
+});
+test('a smoke that was seen landing is on the board for its full time, even if it is never seen again', () => {
+  const make = (still, glimpse) => live.weave(read(150, t => ({ team: ['clove', 'omen'], tokens: [...duo, ...(t > 3.9 && t < 5.7 ? [tool('omen.orb', 5000 + (still && t > 4.7 ? 0 : (5.7 - t) * 500), 5000)] : []), ...(glimpse && t > 15.9 && t < 16.1 ? [tool('omen.2', 5000, 5000)] : [])] }))).tools.filter(item => !item.fly);
+  const [smoke] = make(true); assert.equal(smoke.what, 'omen.2'); assert.ok(smoke.to - smoke.from > 14.5 && smoke.to - smoke.from < 16); assert.equal(make(false).length, 0);
+  const [hidden] = make(true, true); assert.equal(hidden.what, 'omen.2'); assert.ok(hidden.from < 6 && hidden.to > 15.9);
+});
+test('two smokes put down at the same moment are two things, and keep their names as more is read', () => {
+  const all = read(80, t => ({ team: ['clove', 'omen'], tokens: [...duo, ...(t > 3.9 && t < 12 ? [tool('clove.2', 2000, 3000), tool('clove.2', 5000, 6000)] : [])] })), named = story => Object.fromEntries(story.tools.map(item => [Math.round(item.way[0].x / 1000), item.key]));
+  const early = live.weave(all.slice(0, 40)), later = live.weave(all, early), keys = named(early); assert.equal(early.tools.length, 2); assert.notEqual(keys[2], keys[5]); assert.deepEqual(named(later), keys);
+});

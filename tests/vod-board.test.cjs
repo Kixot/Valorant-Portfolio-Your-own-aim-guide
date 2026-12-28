@@ -110,3 +110,19 @@ test('a smoke with a red cross on it is still a smoke, and a dark room is not', 
   for (const cross of [false, true]) { const found = minimap.read(smoke(cross), true).smokes; assert.equal(found.length, 1, String(cross)); assert.ok(Math.hypot(found[0].x - 200, found[0].y - 200) < 5); }
   assert.equal(minimap.read(floor((x, y) => Math.max(Math.abs(x - 200), Math.abs(y - 200)) < 12 ? [48, 50, 52] : Math.max(Math.abs(x - 200), Math.abs(y - 200)) < 14 ? [250, 250, 250] : null), true).smokes.length, 0);
 });
+test('where a teammate died next to a wall is not a part of that wall', () => {
+  const X = (x, y, cx, cy) => Math.abs(Math.abs(x - cx) - Math.abs(y - cy)) < 1.6 && Math.abs(x - cx) < 5 && Math.abs(y - cy) < 5, map = { place: spot => spot, onFloor: () => true };
+  const { walls } = minimap.strips(floor((x, y) => X(x, y, 196, 208) || X(x, y, 196, 220) ? [30, 130, 240] : x > 120 && x < 196 && Math.abs(y - 200) < 2.6 ? [116, 128, 246] : null), map, [], false, true);
+  assert.equal(walls.length, 1); assert.ok(walls[0].line.every(([, y]) => y < 205), JSON.stringify(walls[0].line));
+});
+test('a pale wall is still read when Harbor is there, and my own team\'s wide ring is found', () => {
+  const map = { place: spot => spot, onFloor: () => true }, pale = floor((x, y) => x > 120 && x < 230 && Math.abs(y - 200) < 2.6 ? [118, 124, 166] : null);
+  assert.equal(minimap.strips(pale, map, [], false, true).walls.length, 1); assert.equal(minimap.strips(pale, map, [], false, false).walls.length, 0);
+  const ring = minimap.halos(floor((x, y) => Math.abs(Math.hypot(x - 210, y - 210) - 72) < 1.6 ? [82, 144, 128] : null), [83], true); assert.equal(ring.length, 1); assert.equal(ring[0].foe, false); assert.ok(Math.hypot(ring[0].x - 210, ring[0].y - 210) < 3);
+});
+test('a turning door on Lotus is a door, not somebody\'s utility', () => {
+  const map = id => ({ id, unplace: spot => spot }), x = 8437 / 25, y = 5235 / 25, disc = glyph => floor((u, v) => { const far = Math.hypot(u - x, v - y); return far > 11.4 ? null : glyph && Math.abs(u - x) < 5 && Math.abs(v - y) < 5 && (Math.abs(u - x) > 3 || v - y > 3) ? [255, 255, 255] : [0, 0, 0]; });
+  assert.deepEqual(minimap.doors(disc(true), map('lotus')), [{ kind: 'utility', what: 'door', side: 'team', x: 8437, y: 5235 }]);
+  assert.equal(minimap.doors(disc(false), map('lotus')).length, 0); assert.equal(minimap.doors(disc(true), map('haven')).length, 0); assert.equal(minimap.doors(floor(() => null), map('lotus')).length, 0);
+  const core = require('../js/vod-core.js'); assert.equal(core.validateBoard({ map: 'lotus', tokens: [{ id: 'd', kind: 'utility', what: 'door', side: 'team', x: 8437, y: 5235 }], happened: [] }).tokens[0].what, 'door');
+});

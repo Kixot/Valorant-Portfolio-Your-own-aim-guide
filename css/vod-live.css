@@ -101,3 +101,4 @@
 .is-side .seat { height: 26px; border-radius: 8px; } .is-side .bench__agents .seat .face { width: 24px; height: auto; aspect-ratio: 1; } .is-side .bench__agents .seat__name { display: none; } .is-side .seat--spike { height: 84px; }
 .is-side .board__zoom { right: 10px; bottom: 10px; min-height: 0; } .is-side .board__zoom .ink-btn { width: 28px; height: 26px; } .is-side .board__zoom #boardZoomFit { width: 44px; }
 .is-side .board__status { top: 8px; left: 10px; } .is-side .board__bin { top: 8px; right: 10px; }
+.thing--door img { position: absolute; width: calc(var(--token) * 1.05); height: calc(var(--token) * 1.05); left: calc(var(--token) * -.525); top: calc(var(--token) * -.525); }

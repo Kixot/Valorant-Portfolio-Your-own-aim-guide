@@ -7,14 +7,15 @@
   const clamp = value => Math.round(Math.min(UNIT, Math.max(0, value)));
   const element = (tag, text, className) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node; };
   const icon = name => { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), use = document.createElementNS('http://www.w3.org/2000/svg', 'use'); svg.setAttribute('class', 'ico'); svg.setAttribute('aria-hidden', 'true'); use.setAttribute('href', '#i-' + name); svg.appendChild(use); return svg; };
-  const small = { gadget: 'Utility' }, agentOf = id => core.AGENTS.find(agent => agent.id === id), toolOf = id => core.UTILITY.find(item => item.id === id);
-  const nameOf = token => token.kind === 'spike' ? 'Spike' : token.kind === 'utility' ? (core.abilityOf(token.what) || toolOf(token.what))?.name || small.gadget : agentOf(token.what)?.name || 'Agent';
+  const small = { gadget: 'Utility', door: 'Door turning' }, agentOf = id => core.AGENTS.find(agent => agent.id === id), toolOf = id => core.UTILITY.find(item => item.id === id);
+  const nameOf = token => token.kind === 'spike' ? 'Spike' : token.kind === 'utility' ? (core.abilityOf(token.what) || toolOf(token.what))?.name || small[token.what] || small.gadget : agentOf(token.what)?.name || 'Agent';
 
   // Until a picture has loaded, and if it cannot, an agent shows initials and an ability its kind.
   const ART = 'assets/valorant/board/', painted = (node, name) => { const picture = new Image(); picture.alt = ''; picture.draggable = false; picture.decoding = 'async'; picture.addEventListener('load', () => node.replaceChildren(picture)); picture.src = ART + name + '.webp'; return node; };
   const bomb = (state = '') => { const picture = new Image(); picture.alt = ''; picture.draggable = false; picture.className = 'bomb'; picture.src = ART + 'spike' + ({ planting: '-set', planted: '-set', defusing: '-defuse' }[state] || '') + '.svg'; return picture; };
   const face = id => { const agent = agentOf(id), node = element('span', agent ? agent.short : '?', 'face'); return agent ? painted(node, 'agent-' + id) : node; };
-  const glyph = what => { const ability = core.abilityOf(what), node = element('span', undefined, 'glyph'); node.append(icon('u-' + (ability ? ability.icon : what))); return ability ? painted(node, 'util-' + what.replace('.', '-')) : node; };
+  const door = () => { const picture = new Image(); picture.alt = ''; picture.draggable = false; picture.className = 'doorway'; picture.src = ART + 'door.svg'; return picture; };
+  const glyph = what => { if (what === 'door') return door(); const ability = core.abilityOf(what), node = element('span', undefined, 'glyph'); node.append(icon('u-' + (ability ? ability.icon : what))); return ability ? painted(node, 'util-' + what.replace('.', '-')) : node; };
 
 
   const create = ({ uid, prefs, savePrefs, inkButtons, change, closed, capture, held = () => false, play }) => {
@@ -39,7 +40,7 @@
     const tokenNode = token => {
       const node = element('button', undefined, 'token token--' + token.kind + (smoky(token) ? ' token--smoke' + (fx.pictureOf(core.abilityOf(token.what)) ? '' : ' is-plain') : '')); node.type = 'button'; node.dataset.id = token.id; node.dataset.side = token.side || 'none'; if (token.kind === 'utility') { const ability = core.abilityOf(token.what); if (ability) node.style.setProperty('--tone', fx.toneOf(ability, token.side === 'foe')); if (smoky(token)) node.style.setProperty('--wide', ability.size * 200 / spanOf(board.map) + '%'); } node.setAttribute('aria-pressed', String(token.id === chosen));
       const who = token.side === 'me' ? 'Me, ' : token.side === 'foe' ? 'Enemy ' : ''; node.setAttribute('aria-label', who + nameOf(token)); node.title = nameOf(token);
-      node.append(token.kind === 'agent' ? face(token.what) : token.kind === 'spike' ? bomb(token.state) : glyph(token.what)); if (token.side === 'me') node.append(element('b', 'me')); place(node, token); if (token.kind === 'utility' && fx.badged(core.abilityOf(token.what) || {})) node.classList.add('token--point'); return node;
+      node.append(token.kind === 'agent' ? face(token.what) : token.kind === 'spike' ? bomb(token.state) : glyph(token.what)); if (token.side === 'me') node.append(element('b', 'me')); if (token.what === 'door') node.classList.add('token--door'); place(node, token); if (token.kind === 'utility' && fx.badged(core.abilityOf(token.what) || {})) node.classList.add('token--point'); return node;
     };
     // What an ability covers, to the scale of the map. Circles, bars and crosses sit around the icon, the rest starts at it.
     const START = { lane: 1, line: 1, cone: 1 }, covers = token => core.abilityOf(token.what)?.shape, traced = token => !!token.path && !!covers(token), long = token => token.size ? token.size / 10 : core.abilityOf(token.what).size;
@@ -67,7 +68,7 @@
     const renderTokens = () => {
       const focus = document.activeElement?.closest?.('.token')?.dataset.id; const held = find(chosen); nodes.clear(); tokens.replaceChildren(...board.tokens.filter(token => token.kind === 'utility' && covers(token)).map(shapeNode), ...board.tokens.map(token => { const node = tokenNode(token); nodes.set(token.id, node); return node; }), ...(held?.kind === 'utility' && tool === 'pointer' ? gripNodes(held) : [])); if (focus) tokens.querySelector('[data-id="' + focus + '"]')?.focus({ preventScroll: true });
       spread(); const token = find(chosen), bar = $('tokenBar'); bar.hidden = !token || tool !== 'pointer'; if (bar.hidden) return;
-      const sides = token.kind === 'agent' ? SIDES : token.kind === 'utility' ? SIDES.slice(1) : [];
+      const sides = token.kind === 'agent' ? SIDES : token.kind === 'utility' && token.what !== 'door' ? SIDES.slice(1) : [];
       bar.replaceChildren(element('b', token.kind === 'agent' && !token.what ? 'Who is this? Pick them below' : nameOf(token)), ...sides.map(([id, label]) => { const node = element('button', label, 'seg__btn'); node.type = 'button'; node.setAttribute('aria-pressed', String(token.side === id)); node.addEventListener('click', () => setSide(token, id)); return node; }));
       if (token.path && bends(token)) { const node = element('button', 'Straight', 'seg__btn'); node.type = 'button'; node.title = 'Make it straight'; node.addEventListener('click', () => straighten(token)); bar.append(node); }
       const bin = element('button', undefined, 'ink-btn'); bin.type = 'button'; bin.title = 'Remove (Delete)'; bin.setAttribute('aria-label', 'Remove ' + nameOf(token)); bin.append(icon('trash')); bin.addEventListener('click', () => removeToken(token.id)); bar.append(bin);
@@ -207,7 +208,7 @@
         const same = (a, b) => JSON.stringify(a) === JSON.stringify(b); put({ tokens: [...board.tokens.flatMap(token => { const old = shown.find(item => item.id === token.id); return !old || !same(old, token) ? [token] : pair.has(token.id) ? [{ id: token.id, ...pair.get(token.id) }] : []; }), ...free.map(token => ({ id: uid(), ...token }))] }, false);
       }
       else { chosen = null; put({ map: found.map, tokens: found.tokens.map(token => ({ id: uid(), ...token })) }, step); }
-      const count = (kind, foe) => found.tokens.filter(token => token.kind === kind && (foe === undefined || enemy(token) === foe)).length, unknown = found.tokens.some(token => token.kind === 'agent' && !token.what);
+      const count = (kind, foe) => found.tokens.filter(token => token.kind === kind && token.what !== 'door' && (foe === undefined || enemy(token) === foe)).length, unknown = found.tokens.some(token => token.kind === 'agent' && !token.what);
       const parts = [[count('agent', false), 'on my team'], [count('agent', true), count('agent', true) === 1 ? 'enemy' : 'enemies']].filter(([n]) => n).map(([n, word]) => n + ' ' + word); if (count('utility')) parts.push(plural(count('utility'), 'piece') + ' of utility'); if (count('spike')) parts.push('the spike');
       const me = found.tokens.find(token => token.side === 'me')?.what; if (me) { showKit(me); renderBench(); } const unsure = (found.hidden || []).map(id => agentOf(id).name), where = 'From your minimap' + (found.off ? ' ' + Math.abs(found.off) + ' seconds ' + (found.off < 0 ? 'before' : 'after') : '') + ', on ' + mapOf(found.map).name + ': '; say(parts.length ? where + parts.join(', ') + '.' + (unknown ? ' Click one without a name, then an agent below.' : '') + (unsure.length ? ' ' + unsure.join(' and ') + (unsure.length > 1 ? ' were' : ' was') + ' covered, so that spot is a guess.' : '') : where + 'nobody was found, so place them yourself.');
       };
