@@ -7,7 +7,7 @@
     astra: '#a94df0', breach: '#ff8a3c', brimstone: '#ff7a2e', chamber: '#e8c15a', clove: '#ff8fcf', cypher: '#a9e8ff', deadlock: '#a9c8ff', fade: '#b9a2ea', gekko: '#b8f03c', harbor: '#2f86c9', hush: '#c08cff', iso: '#9a6bff', jett: '#cfe8f5', kayo: '#8f7bff', killjoy: '#ffd83a', miks: '#ffab4a',
     neon: '#4d8dff', omen: '#7657ee', phoenix: '#ff8a1f', raze: '#ffa22e', reyna: '#d86bff', sage: '#6ff0d8', skye: '#8edb72', sova: '#4db4ff', tejo: '#ffb545', veto: '#62dca8', viper: '#6fd52f', vyse: '#a596ff', waylay: '#ff9fe0', yoru: '#5f86ff'
   };
-  const OWN = { 'brimstone.0': '#4ce0c0', 'sage.1': '#a6ecff', 'jett.0': '#cfe8f5' };
+  const OWN = { 'neon.0': '#1f93f0', 'harbor.1': '#959bff', 'brimstone.0': '#4ce0c0', 'sage.1': '#a6ecff', 'jett.0': '#cfe8f5' };
   const toneOf = (ability, foe) => foe ? FOE : OWN[ability.id] || TONES[ability.agent] || '#ffffff';
   const pictureOf = ability => ability.shape === 'smoke' ? (SMOKES.includes(ability.agent) ? 'smoke-' + ability.agent : '') : ability.id === 'sage.0' ? 'wall-sage' : '';
   const NS = 'http://www.w3.org/2000/svg', draw = (tag, attributes) => { const node = document.createElementNS(NS, tag); for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value); return node; };

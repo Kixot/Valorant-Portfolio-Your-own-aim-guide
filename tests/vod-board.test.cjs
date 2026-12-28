@@ -94,3 +94,8 @@ test('an enemy seen in one frame only does not appear', () => {
   const twice = minimap.blend([{ off: 0, found: reading([...us, foe]) }, { off: -.12, found: reading([...us, foe]) }, { off: .12, found: reading(us) }]);
   assert.equal(once.tokens.filter(token => token.side === 'foe').length, 0); assert.equal(twice.tokens.filter(token => token.side === 'foe').length, 1);
 });
+test('a strategy keeps its name, and a name is checked', () => {
+  const core = require('../js/vod-core.js'), source = { type: 'file', name: 'match.mp4', size: 5, lastModified: 5 }, make = extra => ({ version: 1, key: core.key(source), source, updated: new Date().toISOString(), nextRound: 1, rounds: [], mistakes: [], detectedRounds: [], drawings: [], boards: [{ id: 'b1', time: 65, board: { map: 'haven', tokens: [{ id: 't1', kind: 'agent', what: 'omen', side: 'me', x: 10, y: 10 }], happened: [] }, ...extra }] });
+  assert.equal(core.validateReview(make({ name: 'A split' })).boards[0].name, 'A split'); assert.equal(core.validateReview(make({})).boards[0].name, undefined); assert.equal(core.strategyName(make({}).boards[0]), 'Strategy on Haven');
+  assert.match(core.reviewText(make({ name: 'A split' })), /My strategies\n0?1:05 A split/); for (const name of ['', '  ', 'x'.repeat(61), 5]) assert.throws(() => core.validateReview(make({ name })));
+});

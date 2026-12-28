@@ -6,6 +6,8 @@
 .board[hidden] { display: none; }
 .board:focus { outline: none; }
 .board__top { grid-area: top; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0 14px 0 10px; background: linear-gradient(180deg, #121212, #0b0b0b); border-bottom: 1px solid var(--edge); }
+.strategy-name { flex: 0 1 230px; min-width: 0; height: 34px; padding: 0 12px; font: inherit; font-size: 13px; color: #fff; background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .14); border-radius: 10px; transition: border-color .15s, background .15s; }
+.strategy-name::placeholder { color: #9a9a9a; } .strategy-name:hover { border-color: rgba(255, 255, 255, .3); } .strategy-name:focus { outline: 0; background: #000; border-color: #fff; }
 .board__title { display: grid; gap: 2px; flex: 1 1 0; min-width: 0; line-height: 1.25; }
 .board__title b, .board__title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .board__title b { font-size: 14px; }

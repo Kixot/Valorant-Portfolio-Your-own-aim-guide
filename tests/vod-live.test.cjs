@@ -46,10 +46,37 @@ test('nobody runs across the map and back within a second', () => {
   for (let t = 5; t < 8; t += .1) assert.ok(Math.abs(person(live.at(story, t), 'fade').x - 3000) < 120, 'at ' + t.toFixed(1));
 });
 test('set utility stays put and keeps its shape however roughly it is read', () => {
-  const story = live.weave(read(80, (t, i) => ({ team: ['neon', 'omen'], tokens: [agent('omen', 7000, 7000), agent('neon', 3000, 3000), { ...tool('neon.0', 3000 + i % 3 * 20, 4000 - i % 2 * 25), path: [[0, 0], [1500 + i % 5 * 60, i % 2 * 30]], tone: 232, wide: 1.1 }] }))), seen = new Set();
+  const story = live.weave(read(80, (t, i) => ({ team: ['neon', 'omen'], tokens: [agent('omen', 7000, 7000), agent('neon', 3000, 3000), { ...tool('neon.0', 3000 + i % 3 * 20, 4000 - i % 2 * 25), path: [[0, 0], [1500 + i % 5 * 60, i % 2 * 30]], tone: 204, wide: 1.9 }] }))), seen = new Set();
   for (let t = 1; t < 14; t += .3) { const [item] = live.at(story, t).tools; seen.add(JSON.stringify([item.x, item.y, item.path])); } assert.equal(seen.size, 1);
 });
 test('a paused moment becomes a board that can be saved', () => {
   const core = require('../js/vod-core.js'), story = live.weave(read(60, () => ({ team: ['harbor', 'omen'], foe: ['jett'], eyes: 'omen', tokens: [agent('harbor', 3000.4, 3000), agent('omen', 7000, 7000), agent('jett', 5000, 5000, 'foe'), { ...tool('harbor.1', 3200, 3000), path: [[0, 0], [800.5, 200], [1600, 900]] }, { kind: 'spike', x: 7050, y: 7100 }] }))), tokens = live.tokens(live.at(story, 6)).map((token, i) => ({ id: 't' + i, ...token }));
   assert.deepEqual(tokens.map(token => token.kind + ' ' + (token.what || '') + ' ' + (token.side || '')), ['agent omen me', 'agent harbor team', 'agent jett foe', 'utility harbor.1 team', 'spike  ']); assert.doesNotThrow(() => core.validateBoard({ map: story.map, tokens, happened: [] }));
+});
+test('the solid blue wall is Neon\'s, the thinner purple one is Harbor\'s, whatever one reading called them', () => {
+  const line = (what, y, tone, wide) => ({ ...tool(what, 3000, y), path: [[0, 0], [1500, 0]], tone, wide });
+  const story = live.weave(read(60, () => ({ team: ['neon', 'harbor'], eyes: 'neon', tokens: [agent('neon', 2900, 3000), agent('harbor', 7000, 7000), line('harbor.1', 3000, 204, 1.9), line('neon.0', 6000, 235, 1.3)] }))), tools = live.at(story, 5).tools;
+  assert.equal(tools.find(item => item.y < 4000).what, 'neon.0'); assert.equal(tools.find(item => item.y > 4000).what, 'harbor.1');
+});
+test('a bent wall seen in pieces is one wall, and all of it goes at once', () => {
+  const part = (x, y, dx, dy) => ({ ...tool('harbor.1', x, y), path: [[0, 0], [dx / 2, dy / 2], [dx, dy]], tone: 236, wide: 1.3 });
+  const story = live.weave(read(80, (t, i) => ({ team: ['harbor', 'omen'], eyes: 'omen', tokens: [agent('omen', 7000, 7000), agent('harbor', 1500, 3000), ...(t > 2 && t < 6 ? [part(2000, 3000, 1500, 0)] : []), ...(t > 2 && t < 11 ? [part(3700, 3100, 900, 900)] : [])] }))), walls = story.tools.filter(item => item.what === 'harbor.1');
+  assert.equal(walls.length, 1); const [{ way: [wall] }] = walls, xs = wall.path.map(([x]) => wall.x + x); assert.ok(Math.min(...xs) < 2150 && Math.max(...xs) > 4400); assert.equal(live.at(story, 9).tools.length, 1); assert.equal(live.at(story, 13).tools.length, 0);
+});
+test('a smoke that someone stands in stays up', () => {
+  const story = live.weave(read(100, t => ({ team: ['clove', 'omen'], tokens: [agent('clove', 7000, 7000), agent('omen', 3000, 3000), ...((t > 2 && t < 5) || (t > 12 && t < 15.5) ? [{ ...tool('clove.2', 3000, 3000), cloud: true, reach: 4.2 }] : [])] })));
+  assert.equal(story.tools.length, 1); for (const t of [3, 8, 11, 14]) assert.equal(live.at(story, t).tools.length, 1, 'at ' + t);
+});
+test('an icon that should travel but never moves is left out', () => {
+  const story = live.weave(read(60, () => ({ team: ['harbor', 'omen'], eyes: 'omen', tokens: [agent('omen', 7000, 7000), agent('harbor', 3000, 3000), tool('harbor.1', 2000, 5000)] }))); assert.equal(story.tools.length, 0);
+});
+test('the spike is planting for 4 seconds, planted on one spot, and defusing before it ends early', () => {
+  const make = (end, killed) => live.weave(read(320, t => ({ foe: killed && t >= end ? [] : ['jett'], tokens: [agent('clove', t < 10 ? 2000 + t * 100 : 3000, 3000), agent('omen', 7000, 7000), ...(t < end ? [{ kind: 'spike', x: (t < 10 ? 2000 + t * 100 : 3000) + 90, y: 3000 + Math.round(Math.sin(t) * 60) }] : [])] })).map(item => { if (item.t >= 10 && item.t < end && Math.floor(item.t) % 4 !== 3) item.found.planted = true; return item; })), state = (story, t) => live.at(story, t).spike?.state;
+  const story = make(34); assert.equal(state(story, 4), undefined); assert.equal(state(story, 8), 'planting'); assert.equal(state(story, 15), 'planted'); assert.equal(state(story, 32), 'defusing'); const spots = new Set(); for (let t = 11; t < 33; t += .7) { const { x, y } = live.at(story, t).spike; spots.add(x + ',' + y); } assert.equal(spots.size, 1);
+  assert.equal(state(make(55), 52), 'planted'); assert.equal(state(make(34, true), 32), 'planted'); // it blew up, and nobody was left to defuse it
+  const core = require('../js/vod-core.js'), tokens = live.tokens(live.at(story, 32)).map((token, i) => ({ id: 't' + i, ...token })); assert.equal(core.validateBoard({ map: story.map, tokens, happened: [] }).tokens.at(-1).state, 'defusing'); assert.throws(() => core.validateBoard({ map: story.map, tokens: [{ id: 'a', kind: 'spike', x: 1, y: 1, state: 'gone' }], happened: [] }));
+});
+test('someone covered up is not moved onto a teammate who looks like them across the map', () => {
+  const story = live.weave(read(80, t => ({ tokens: [t > 3 && t < 12 ? { ...agent('clove', 7020, 7000), sure: .5 } : agent('clove', 2000, 2000), agent('omen', 7000, 7000)].map(item => item.what === 'omen' ? { ...item, sure: 1 } : item) })));
+  for (const t of [2, 4, 8, 11, 14]) assert.ok(Math.hypot(person(live.at(story, t), 'clove').x - 2000, person(live.at(story, t), 'clove').y - 2000) < 300, 'at ' + t);
 });

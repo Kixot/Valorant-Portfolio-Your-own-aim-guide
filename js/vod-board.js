@@ -12,12 +12,12 @@
 
   // Until a picture has loaded, and if it cannot, an agent shows initials and an ability its kind.
   const ART = 'assets/valorant/board/', painted = (node, name) => { const picture = new Image(); picture.alt = ''; picture.draggable = false; picture.decoding = 'async'; picture.addEventListener('load', () => node.replaceChildren(picture)); picture.src = ART + name + '.webp'; return node; };
-  const bomb = () => { const picture = new Image(); picture.alt = ''; picture.draggable = false; picture.className = 'bomb'; picture.src = ART + 'spike.svg'; return picture; };
+  const bomb = (state = '') => { const picture = new Image(); picture.alt = ''; picture.draggable = false; picture.className = 'bomb'; picture.src = ART + 'spike' + ({ planting: '-set', planted: '-set', defusing: '-defuse' }[state] || '') + '.svg'; return picture; };
   const face = id => { const agent = agentOf(id), node = element('span', agent ? agent.short : '?', 'face'); return agent ? painted(node, 'agent-' + id) : node; };
   const glyph = what => { const ability = core.abilityOf(what), node = element('span', undefined, 'glyph'); node.append(icon('u-' + (ability ? ability.icon : what))); return ability ? painted(node, 'util-' + what.replace('.', '-')) : node; };
 
 
-  const create = ({ uid, prefs, savePrefs, inkButtons, change, closed, capture, play }) => {
+  const create = ({ uid, prefs, savePrefs, inkButtons, change, closed, capture, held = () => false, play }) => {
     const root = $('board'), field = $('boardField'), sheet = $('boardMap'), tokens = $('boardTokens'), picture = $('boardPicture'), bench = $('boardBench');
     let beside = false, board = null, tool = 'pointer', side = 'me', armed = null, chosen = null, past = [], future = [], drag = null, turn = 0;
     const blank = () => ({ map: prefs.map, tokens: [], happened: [] }), find = id => board.tokens.find(token => token.id === id);
@@ -25,6 +25,8 @@
     const filled = () => !!(board.tokens.length || board.happened.length);
     // Every change replaces the board, so going back is one step however big the change was.
     const put = (next, step = true) => { if (step) { past.push(board); if (past.length > 100) past.shift(); future = []; } board = { ...board, ...next }; render(); change(filled() ? board : null); };
+    // Saves what is on it now, even when nothing was changed by hand.
+    const keep = () => { if (!filled()) return false; change(board); return true; };
     const travel = (from, to) => { const next = from.pop(); if (!next) return; to.push(board); board = next; chosen = find(chosen) ? chosen : null; render(); change(filled() ? board : null); };
 
     const strokes = ink.create({ canvas: $('boardInk'), holder: sheet, uid, items: () => board?.happened || [], time: () => 0, playing: () => false, shown() {},
@@ -37,7 +39,7 @@
     const tokenNode = token => {
       const node = element('button', undefined, 'token token--' + token.kind + (smoky(token) ? ' token--smoke' + (fx.pictureOf(core.abilityOf(token.what)) ? '' : ' is-plain') : '')); node.type = 'button'; node.dataset.id = token.id; node.dataset.side = token.side || 'none'; if (token.kind === 'utility') { const ability = core.abilityOf(token.what); if (ability) node.style.setProperty('--tone', fx.toneOf(ability, token.side === 'foe')); if (smoky(token)) node.style.setProperty('--wide', ability.size * 200 / spanOf(board.map) + '%'); } node.setAttribute('aria-pressed', String(token.id === chosen));
       const who = token.side === 'me' ? 'Me, ' : token.side === 'foe' ? 'Enemy ' : ''; node.setAttribute('aria-label', who + nameOf(token)); node.title = nameOf(token);
-      node.append(token.kind === 'agent' ? face(token.what) : token.kind === 'spike' ? bomb() : glyph(token.what)); if (token.side === 'me') node.append(element('b', 'me')); place(node, token); if (token.kind === 'utility' && fx.badged(core.abilityOf(token.what) || {})) node.classList.add('token--point'); return node;
+      node.append(token.kind === 'agent' ? face(token.what) : token.kind === 'spike' ? bomb(token.state) : glyph(token.what)); if (token.side === 'me') node.append(element('b', 'me')); place(node, token); if (token.kind === 'utility' && fx.badged(core.abilityOf(token.what) || {})) node.classList.add('token--point'); return node;
     };
     // What an ability covers, to the scale of the map. Circles, bars and crosses sit around the icon, the rest starts at it.
     const START = { lane: 1, line: 1, cone: 1 }, covers = token => core.abilityOf(token.what)?.shape, traced = token => !!token.path && !!covers(token), long = token => token.size ? token.size / 10 : core.abilityOf(token.what).size;
@@ -254,7 +256,7 @@
       if (!beside) delete sheet.dataset.source; const mine = seed && board.tokens.find(token => token.side === 'me')?.what; dress(); showKit(mine || (core.KITS[prefs.kit] ? prefs.kit : 'omen')); syncStyle(); setTool('pointer'); fit(); render(); if (beside) return; root.focus({ preventScroll: true }); if (!saved && !seed) { say('Reading your minimap.'); read(false); }
     };
     // Until something is changed by hand, the board beside the video follows what is read.
-    const refill = seed => { if (!beside || root.hidden || drag || past.length || future.length) return; const next = { ...board, map: seed.map, tokens: seeded(seed, board.tokens) }; if (JSON.stringify(next) === JSON.stringify(board)) return; board = next; if (!find(chosen)) chosen = null; render(); };
+    const refill = seed => { if (!beside || root.hidden || drag || past.length || future.length || held()) return; const next = { ...board, map: seed.map, tokens: seeded(seed, board.tokens) }; if (JSON.stringify(next) === JSON.stringify(board)) return; board = next; if (!find(chosen)) chosen = null; render(); };
     const clicks = { boardClose: close, boardUndo: () => travel(past, future), boardRedo: () => travel(future, past), boardClear: () => put({ happened: [] }), boardRead: () => { say('Reading your minimap.'); read(true); }, boardPractise: () => openPractise(), practiseClose: () => closePractise() };
     for (const [id, run] of Object.entries(clicks)) $(id).addEventListener('click', () => run());
     root.querySelectorAll('[data-board-tool]').forEach(node => node.addEventListener('click', () => setTool(node.dataset.boardTool)));
@@ -271,7 +273,7 @@
       const scale = { '+': 1.3, '=': 1.3, '-': 1 / 1.3, 0: 1 / zoom }[key]; if (scale) { run(() => zoomTo(zoom * scale)); return; }
       if (letters[key] && !event.repeat) run(() => setTool(letters[key]));
     });
-    return Object.freeze({ open, close, refill, say, get isOpen() { return !root.hidden; }, get beside() { return beside && !root.hidden; }, get now() { return board && { map: board.map, tokens: board.tokens.map(({ id, ...token }) => token) }; } });
+    return Object.freeze({ open, close, refill, say, keep, copy: () => ({ ...board, tokens: board.tokens.map(token => ({ ...token, id: uid() })), happened: board.happened.map(item => ({ ...item, id: uid() })) }), get isOpen() { return !root.hidden; }, get beside() { return beside && !root.hidden; }, get now() { return board && { map: board.map, tokens: board.tokens.map(({ id, ...token }) => token) }; } });
   };
   window.KixotVodBoard = Object.freeze({ create, nameOf });
 })();

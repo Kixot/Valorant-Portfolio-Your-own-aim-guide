@@ -365,14 +365,13 @@
   const entries = () => [
     ...current.mistakes.map(item => ({ kind: 'mistake', icon: 'flag', time: item.time, title: item.type, note: item.note, item })),
     ...current.rounds.map(item => ({ kind: 'point', icon: 'point', time: item.time, title: item.label, item })),
-    ...(current.boards || []).map(item => ({ kind: 'board', icon: 'board', time: item.time, title: 'Board', item })),
     ...ink.groups(current.drawings).map(group => ({ kind: 'drawing', icon: 'pen', time: group.time, title: 'Drawing', items: group.items }))
   ].sort((a, b) => a.time - b.time);
   const jumpTo = time => { adapter.pause(); return adapter.seek(time); };
   const remove = entry => {
     if (entry.kind === 'drawing') { changeDrawings(current.drawings.filter(item => !entry.items.includes(item)), entry.time); message('Drawing deleted. Undo brings it back.'); return; }
     if (entry.kind === 'mistake') { removeTag(entry.item); return; }
-    if (entry.kind === 'board') { remember(entry.time); current.boards = current.boards.filter(item => item.id !== entry.item.id); save(); message('Board deleted. Undo brings it back.'); return; }
+    if (entry.kind === 'board') { remember(entry.time); current.boards = current.boards.filter(item => item.id !== entry.item.id); save(); message('Strategy deleted. Undo brings it back.'); return; }
     current.rounds.splice(current.rounds.indexOf(entry.item), 1); save(); message('Deleted.');
   };
   const editTag = (entry, row) => {
@@ -397,8 +396,8 @@
     if (!list.length) { host.appendChild(element('li', matchMedia('(hover: none)').matches ? 'Nothing tagged yet. Tap mistake, then the spot on the video.' : 'Nothing tagged yet. Right-click the video to tag a mistake.', 'panel-empty')); return; }
     list.forEach(entry => {
       const row = element('li'), line = element('div', undefined, 'row'), tools = element('div', undefined, 'row__tools'), what = entry.title + ' at ' + core.stamp(entry.time); row.dataset.kind = entry.kind;
-      const go = button(undefined, () => { if (entry.kind === 'board') openBoard({ moment: entry.item }); else jumpTo(entry.time); }, 'row__go'), round = roundOf(entry.time), where = element('span', undefined, 'row__where'); if (round) { const pill = element('em', nameRound(round, true)); pill.title = nameRound(round); where.append(pill); } where.append(element('time', core.stamp(entry.time)));
-      go.append(icon(entry.kind === 'mistake' ? iconOf(entry.title) : entry.icon), element('b', entry.title), where); go.setAttribute('aria-label', (entry.kind === 'board' ? 'Open the board at ' + core.stamp(entry.time) : 'Jump to ' + what) + (round ? ', ' + nameRound(round).toLowerCase() : ''));
+      const go = button(undefined, () => jumpTo(entry.time), 'row__go'), round = roundOf(entry.time), where = element('span', undefined, 'row__where'); if (round) { const pill = element('em', nameRound(round, true)); pill.title = nameRound(round); where.append(pill); } where.append(element('time', core.stamp(entry.time)));
+      go.append(icon(entry.kind === 'mistake' ? iconOf(entry.title) : entry.icon), element('b', entry.title), where); go.setAttribute('aria-label', 'Jump to ' + what + (round ? ', ' + nameRound(round).toLowerCase() : ''));
       if (entry.kind === 'mistake') { const node = iconButton('board', (entry.item.board ? 'Open the board for ' : 'Make a board for ') + what, () => openBoard({ mistake: entry.item })); node.classList.toggle('has-board', !!entry.item.board); tools.append(node); }
       if (entry.kind === 'mistake' || entry.kind === 'point') tools.append(iconButton('pen', 'Edit ' + what, () => editTag(entry, row)));
       tools.append(iconButton('trash', 'Delete ' + what, () => remove(entry))); line.append(go, tools); row.appendChild(line);
@@ -406,6 +405,17 @@
       host.appendChild(row);
     });
   };
+  // Strategies are boards that stand on their own. They have a list of their own, apart from the tags.
+  const renderStrategies = () => {
+    const host = $('strategyList'), list = [...(current.boards || [])].sort((a, b) => a.time - b.time); host.replaceChildren(); if (!list.length) { host.appendChild(element('li', 'No strategies yet. Pause, set up the board and give it a name.', 'panel-empty')); return; }
+    for (const item of list) {
+      const row = element('li'), line = element('div', undefined, 'row'), tools = element('div', undefined, 'row__tools'), name = core.strategyName(item), round = roundOf(item.time), where = element('span', undefined, 'row__where'), go = button(undefined, () => openBoard({ moment: item }), 'row__go');
+      if (round) { const pill = element('em', nameRound(round, true)); pill.title = nameRound(round); where.append(pill); } where.append(element('time', core.stamp(item.time))); if (item.name) where.append(element('span', core.MAPS.find(map => map.id === item.board.map)?.name || '')); go.append(icon('board'), element('b', name), where); go.setAttribute('aria-label', 'Open ' + name + ' at ' + core.stamp(item.time));
+      const rename = () => { const label = input(item.name || ''); label.maxLength = 60; label.placeholder = name; editForm(row, [field('Name', label)], () => { nameStrategy(item.id, label.value); }); };
+      tools.append(iconButton('pen', 'Rename ' + name, rename), iconButton('trash', 'Delete ' + name, () => remove({ kind: 'board', time: item.time, item }))); line.append(go, tools); row.append(line); host.append(row);
+    }
+  };
+  const nameStrategy = (id, text) => { const name = flat(text).slice(0, 60); current.boards = (current.boards || []).map(item => { if (item.id !== id) return item; const { name: old, ...rest } = item; return name ? { ...rest, name } : rest; }); if (boardFor && (boardFor.id === id || boardFor.copy === id)) { boardFor.name = name; names.forEach(node => { node.value = name; }); } return name; };
   const renderCounts = () => {
     const all = core.totals([...reviews.values()]), [top] = all.counts; $('mostMade').hidden = !top;
     if (top) { $('mostMade').querySelector('b').textContent = top[0]; $('mostMade').querySelector('p').textContent = top[1] + (top[1] === 1 ? ' time' : ' times') + ' in ' + all.reviews + (all.reviews === 1 ? ' review' : ' reviews'); }
@@ -424,14 +434,15 @@
       node.textContent = item.round; node.dataset.round = item.id; if (opens) { node.classList.add('mark--map'); node.textContent = 'Map ' + item.map; lastNumber = x + 14; } else if (x - lastNumber < 17) node.classList.add('is-bare'); else lastNumber = x;
       node.classList.toggle('is-now', item.id === shownRound);
     });
+    (current.boards || []).forEach(item => mark(item.time, 'mark--tag mark--board', core.strategyName(item) + ', ' + core.stamp(item.time), () => jumpTo(item.time)));
     entries().forEach(entry => mark(entry.time, 'mark--tag mark--' + entry.kind, entry.title + ', ' + core.stamp(entry.time), () => jumpTo(entry.time)));
   };
   const renderSaved = () => {
     const list = [...reviews.values()].sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated)); $('vodSaved').hidden = !list.length;
     $('savedReviews').replaceChildren(...list.map(review => {
-      const row = element('li', undefined, 'vod-saved-row'), open = button(undefined, () => select(review.source), 'vod-open-review'), parts = [[review.detectedRounds.length, 'round'], [review.mistakes.length, 'mistake'], [review.mistakes.filter(item => item.board).length + (review.boards?.length || 0), 'board'], [review.rounds.length, 'point'], [ink.groups(review.drawings).length, 'drawing']];
+      const row = element('li', undefined, 'vod-saved-row'), open = button(undefined, () => select(review.source), 'vod-open-review'), parts = [[review.detectedRounds.length, 'round'], [review.mistakes.length, 'mistake'], [review.mistakes.filter(item => item.board).length , 'board'], [review.boards?.length || 0, 'strategy', 'strategies'], [review.rounds.length, 'point'], [ink.groups(review.drawings).length, 'drawing']];
       const tile = element('span', undefined, 'vod-open-review__tile'); tile.append(icon('film'));
-      open.append(tile, element('span', name(review)), element('small', parts.filter(([count]) => count).map(([count, word]) => count + ' ' + word + (count === 1 ? '' : 's')).join(', ') || 'no tags yet'));
+      open.append(tile, element('span', name(review)), element('small', parts.filter(([count]) => count).map(([count, word, many = word + 's']) => count + ' ' + (count === 1 ? word : many)).join(', ') || 'no tags yet'));
       row.append(open, element('span', new Date(review.updated).toLocaleDateString(), 'vod-saved-date'), button('Delete', () => deleteSaved(review), 'rbtn vod-mini')); return row;
     }));
   };
@@ -439,7 +450,7 @@
     syncControls();
     pinned = null; if (!current) { renderPins(); renderSaved(); return; }
     // An open edit form survives anything that redraws the lists behind it.
-    if (!editing) { renderDetectedRounds(); renderTags(); }
+    if (!editing) { renderDetectedRounds(); renderTags(); renderStrategies(); }
     renderCounts(); renderMarks(); sync();
   };
 
@@ -728,12 +739,12 @@
       if (boardFor === visit) await showFrame(time); return { ...best, off };
     } catch { if (!away || stuck) return null; stuck = true; reader?.terminate(); reader = null; return captureMinimap(hint, early); }
   };
-  const board = window.KixotVodBoard.create({ uid, prefs, savePrefs, inkButtons, capture: captureMinimap, play: () => togglePlay(),
+  const board = window.KixotVodBoard.create({ uid, prefs, savePrefs, inkButtons, capture: captureMinimap, held: () => document.activeElement === $('liveName'), play: () => togglePlay(),
     // The whole visit to the board is one undo step in the review. Inside it, every change can be undone.
     change: next => {
       const { kind, id, time } = boardFor; if (!boardFor.kept) { boardFor.kept = true; remember(time); }
       if (kind === 'mistake') current.mistakes = current.mistakes.map(item => { if (item.id !== id) return item; const { board: old, ...rest } = item; return next ? { ...rest, board: next } : rest; });
-      else { const others = (current.boards || []).filter(item => item.id !== id); if (next && others.length >= 500) return; current.boards = next ? [...others, { id, time, board: next }] : others; }
+      else { const others = (current.boards || []).filter(item => item.id !== id); if (next && others.length >= 500) return; current.boards = next ? [...others, { id, time, ...(boardFor.name ? { name: boardFor.name } : {}), board: next }] : others; }
       boardFor.board = next; current.updated = new Date().toISOString(); persist(current); if (board.beside) render();
     },
     closed(beside) {
@@ -741,9 +752,21 @@
       if (liveOn) tracker.start(local.currentTime); [...studio.children].forEach(node => { node.inert = false; }); boardFor = null; syncInk(); render(); layer.refresh(true); wake(); studio.focus({ preventScroll: true }); if (liveOn) drawLive(); }
   });
   const visitOf = (mistake, moment, now) => {
-    const item = mistake || moment, time = item ? item.time : now, round = roundOf(time), title = mistake ? mistake.type : 'Board', id = item?.id || uid(); boardFor = { kind: mistake ? 'mistake' : 'moment', id, time, kept: false, board: item?.board || null };
+    const item = mistake || moment, time = item ? item.time : now, round = roundOf(time), title = mistake ? mistake.type : 'Board', id = item?.id || uid(); boardFor = { kind: mistake ? 'mistake' : 'moment', id, time, kept: false, board: item?.board || null, name: moment?.name || '' };
+    for (const node of names) { node.value = boardFor.name; node.placeholder = mistake ? 'Save as a strategy' : 'Name this strategy'; }
     return { saved: boardFor.board, title, detail: (round ? nameRound(round) + ', ' : '') + core.stamp(time), round: ((round ? nameRound(round, true) + ' ' : '') + title).slice(0, 28), id: ('vod' + id.replace(/[^A-Za-z0-9]/g, '')).slice(0, 24) };
   };
+  // Naming a board keeps it as a strategy. A board that belongs to a mistake stays there, and a copy of it becomes the strategy.
+  const names = [$('boardName'), $('liveName')]; names.forEach(node => {
+    node.addEventListener('keydown', event => { event.stopPropagation(); if (event.key === 'Enter') { event.preventDefault(); node.blur(); } else if (event.key === 'Escape') { event.preventDefault(); node.value = boardFor?.name || ''; node.blur(); } });
+    node.addEventListener('change', () => {
+      if (!boardFor || !current) return; const name = flat(node.value).slice(0, 60); if (name === boardFor.name) return; const before = boardFor.name; boardFor.name = name; names.forEach(other => { other.value = name; });
+      if (boardFor.kind === 'mistake') {
+        const { now } = board, known = (current.boards || []).some(item => item.id === boardFor.copy); if (!known) { if (!name || !now?.tokens.length || (current.boards || []).length >= 500) { boardFor.name = before; return; } remember(boardFor.time); boardFor.copy = uid(); current.boards = [...(current.boards || []), { id: boardFor.copy, time: boardFor.time, name, board: board.copy() }]; } else nameStrategy(boardFor.copy, name);
+      } else if (boardFor.board) nameStrategy(boardFor.id, name); else if (!name || !board.keep()) { boardFor.name = before; names.forEach(other => { other.value = before; }); if (name) board.say('Put someone on the map first.'); return; }
+      current.updated = new Date().toISOString(); persist(current); render(); const say = name ? 'Saved in my strategies.' : 'Name removed.'; if (board.beside) message(say); else board.say(say);
+    });
+  });
   const openBoard = ({ mistake = null, moment = null } = {}) => {
     if (!current || (board.isOpen && !board.beside)) return; if (!mistake && !moment && !loaded) return; playAfterTag = false; adapter.pause(); if (menu) closeMenu(); playAfterTag = false; setTool('pointer');
     const now = adapter.currentTime(); if (!mistake && !moment) ({ mistake = null, moment = null } = savedAt(now));

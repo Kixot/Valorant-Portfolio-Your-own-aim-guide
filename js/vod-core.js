@@ -93,7 +93,7 @@
     const ids = new Set(), tokens = value.tokens.map(item => {
       if (!item || !text(item.id, 80) || !/^[A-Za-z0-9_-]+$/.test(item.id) || ids.has(item.id) || !integer(item.x, 10000) || !integer(item.y, 10000)) bad();
       ids.add(item.id); const spot = { id: item.id, kind: item.kind, x: item.x, y: item.y };
-      if (item.kind === 'spike') return spot;
+      if (item.kind === 'spike') { if (item.state !== undefined) { if (!['planting', 'planted', 'defusing'].includes(item.state)) bad(); spot.state = item.state; } return spot; }
       if (item.kind === 'agent' ? !(item.what === '' || AGENTS.some(agent => agent.id === item.what)) || !SIDES.includes(item.side) : item.kind !== 'utility' || !(item.what === 'gadget' || UTILITY.some(kind => kind.id === item.what) || abilityOf(item.what)) || !['team', 'foe'].includes(item.side)) bad();
       // Which way it points, and for utility that can be shorter its length in tenths of a metre.
       if (item.turn !== undefined) { if (!abilityOf(item.what)?.shape || !integer(item.turn, 359)) bad(); spot.turn = item.turn; }
@@ -130,9 +130,9 @@
     const mistakes = value.mistakes.map(item => { const safe = entry(item); if (!text(item.type, 120) || !item.type.trim() || !text(item.note, 1000)) throw new Error('Invalid mistake.'); return { ...safe, type: item.type, note: item.note, ...spot(item), ...(item.board === undefined ? {} : { board: validateBoard(item.board) }) }; });
     const detectedRounds = validateDetectedRounds(value.detectedRounds || []);
     const drawings = validateDrawings(value.drawings || []);
-    // Boards made for a moment without a mistake on it.
+    // Strategies: boards that stand on their own, without a mistake, and can have a name.
     if (value.boards !== undefined && (!Array.isArray(value.boards) || value.boards.length > 500)) throw new Error('Invalid boards.');
-    const boards = (value.boards || []).map(item => ({ ...entry(item), board: validateBoard(item.board) }));
+    const boards = (value.boards || []).map(item => { const safe = entry(item); if (item.name !== undefined && (!text(item.name, 60) || !item.name.trim())) throw new Error('Invalid strategy name.'); return { ...safe, ...(item.name === undefined ? {} : { name: item.name }), board: validateBoard(item.board) }; });
     return { version: 1, key: key(source), source, updated: value.updated, nextRound: value.nextRound, rounds, mistakes, detectedRounds, drawings, ...(boards.length ? { boards } : {}) };
   };
   const validateImport = data => {
@@ -156,13 +156,15 @@
   };
   // Every map starts again at round 1, so with more than one map a round is named together with its map.
   const roundName = (rounds, round, short = false) => { const maps = rounds.some(item => item.map !== round.map); return short ? (maps ? 'M' + round.map + ' ' : '') + 'R' + round.round : (maps ? 'Map ' + round.map + ', round ' : 'Round ') + round.round; };
+  const strategyName = item => item.name || 'Strategy on ' + (MAPS.find(map => map.id === item.board.map)?.name || 'my map');
   const inRound = (review, time) => { const round = roundAt(review.detectedRounds, time); return round ? roundName(review.detectedRounds, round) + ' ' : ''; };
   const reviewText = review => ['Kixot VOD review', review.source.type === 'youtube' ? 'YouTube: https://www.youtube.com/watch?v=' + review.source.videoId : 'Local file: ' + review.source.name,
     ...(review.rounds.length ? ['', 'My points', ...review.rounds.map(round => stamp(round.time) + ' ' + round.label)] : []), '', 'My tagged mistakes',
     ...review.mistakes.map(mistake => stamp(mistake.time) + ' ' + inRound(review, mistake.time) + mistake.type + (mistake.note ? ': ' + mistake.note : '')),
+    ...(review.boards?.length ? ['', 'My strategies', ...[...review.boards].sort((a, b) => a.time - b.time).map(item => stamp(item.time) + ' ' + inRound(review, item.time) + strategyName(item))] : []),
     ...(review.drawings?.length ? ['', 'My drawings', ...new Set([...review.drawings].sort((a, b) => a.time - b.time).map(item => stamp(item.time)))] : []),
     '', 'My tagged counts', ...counts(review.mistakes).map(([type, count]) => type + ': ' + count),
     '', 'Detected rounds (check timestamps)', ...(review.detectedRounds || []).map(item => stamp(item.start) + ' to ' + stamp(item.end) + ' Map ' + item.map + ' Round ' + item.round + (item.confirmed ? ' (confirmed)' : ' (' + item.confidence + ' confidence)'))].join('\n');
-  const api = Object.freeze({ TYPES, TOOLS, COLORS, AGENTS, MAPS, UTILITY, SQUAD, MOST_UTILITY, MOST_STROKES, roundAt, roundName, KITS, abilityOf, totals, validateBoard, parseYouTube, time, stamp, key, validateReview, validateImport, validateDetectedRounds, validateDrawings, counts, reviewText });
+  const api = Object.freeze({ TYPES, TOOLS, COLORS, AGENTS, MAPS, UTILITY, SQUAD, MOST_UTILITY, MOST_STROKES, roundAt, roundName, KITS, abilityOf, totals, strategyName, validateBoard, parseYouTube, time, stamp, key, validateReview, validateImport, validateDetectedRounds, validateDrawings, counts, reviewText });
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else scope.KixotVodCore = api;
 })(globalThis);

@@ -86,6 +86,7 @@
 
 /* Paused: the board itself, on the same map in the same place, with its tools where the news was. */
 .is-editing .live__field, .is-editing .live__feed { display: none; }
+.live__head .strategy-name { display: none; flex: 1 1 120px; height: 30px; margin-right: auto; font-size: 12px; } .is-editing .live__head .strategy-name { display: block; } .is-editing .live__head b { margin-right: 4px; white-space: nowrap; }
 .is-editing .live__head b::before { border-radius: 1px; }
 .board.is-side { position: relative; inset: auto; z-index: 1; grid-row: 2 / -1; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 46px 96px; grid-template-areas: "field field" "rail kit" "bench bench"; min-width: 0; background: none; }
 .is-side .board__top, .is-side .kit__head, .is-side .seat__label, .is-side .rail-btn span, .is-side .rail-btn kbd { display: none; }
