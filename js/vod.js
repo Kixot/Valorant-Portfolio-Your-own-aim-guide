@@ -27,14 +27,14 @@
   const analytics = (event, params = {}) => window.KixotAnalytics?.track(event, { video_source: current?.source.type, ...params });
   const typing = node => !!node?.closest?.('input:not([type="range"]):not([type="radio"]), textarea, select, [contenteditable="true"]');
 
-  const prefs = { color: 0, size: 2, volume: 60, muted: false, keys: true, map: 'ascent', kit: 'omen', side: 'attack', planted: false, live: false, liveBig: false };
+  const prefs = { color: 0, size: 2, volume: 60, muted: false, keys: true, map: 'ascent', kit: 'omen', side: 'attack', planted: false, board: true, share: 32 };
   try {
     const saved = JSON.parse(localStorage.getItem(prefsKey) || 'null');
     if (Number.isInteger(saved?.color) && core.COLORS[saved.color]) prefs.color = saved.color;
     if ([1, 2, 3].includes(saved?.size)) prefs.size = saved.size;
     if (Number.isFinite(saved?.volume)) prefs.volume = Math.min(100, Math.max(0, Math.round(saved.volume)));
     prefs.muted = saved?.muted === true; prefs.keys = saved?.keys !== false;
-    if (core.MAPS.some(map => map.id === saved?.map)) prefs.map = saved.map; if (typeof saved?.kit === 'string' && Object.hasOwn(core.KITS, saved.kit)) prefs.kit = saved.kit; if (saved?.side === 'defend') prefs.side = 'defend'; prefs.planted = saved?.planted === true; prefs.live = saved?.live === true; prefs.liveBig = saved?.liveBig === true;
+    if (core.MAPS.some(map => map.id === saved?.map)) prefs.map = saved.map; if (typeof saved?.kit === 'string' && Object.hasOwn(core.KITS, saved.kit)) prefs.kit = saved.kit; if (saved?.side === 'defend') prefs.side = 'defend'; prefs.planted = saved?.planted === true; prefs.board = saved?.board !== false; if (Number.isFinite(saved?.share)) prefs.share = Math.min(70, Math.max(20, saved.share));
   } catch { /* Keep the defaults when storage is unavailable or damaged. */ }
   const savePrefs = () => { try { localStorage.setItem(prefsKey, JSON.stringify(prefs)); } catch { /* this visit only */ } };
 
@@ -124,14 +124,32 @@
   const drawLive = () => {
     const time = local.currentTime, story = tracker.story, known = tracker.known(time), there = story && known && time > story.from - 1.5 && time < story.to + 1.5; tracker.look(time); liveMap.stale(!there);
     if (there) { liveMap.draw(story, time); liveMap.say(''); } else liveMap.say(!tracker.map ? 'Looking for the minimap' : known && !tracker.pending ? 'No minimap here' : 'Catching up');
-    studio.classList.toggle('is-reading', tracker.on && tracker.share() < 1);
+    studio.classList.toggle('is-reading', tracker.on && tracker.share() < 1); besideVideo(there);
+  };
+  // Paused, the live board is the board itself, with everyone where they are right then. Playing brings it back to life.
+  const upright = matchMedia('(max-width: 700px), (max-width: 1000px) and (orientation: portrait)');
+  const savedAt = time => { const mistake = current.mistakes.find(item => Math.abs(item.time - time) <= NEAR) || null, moment = (current.boards || []).find(item => Math.abs(item.time - time) <= NEAR) || null; return mistake && (mistake.board || !moment) ? { mistake } : moment ? { moment } : {}; };
+  let rested = '';
+  const besideVideo = there => {
+    if (board.isOpen && !board.beside) return; const time = local.currentTime; if (local.paused && local.seeking) return;
+    if (!current || !loaded || !liveOn || !local.paused || !there || upright.matches || tool === 'tag') { if (board.beside) board.close(); return; }
+    const { mistake, moment } = savedAt(time), item = mistake || moment, same = board.beside && Math.abs(boardFor.time - (item ? item.time : time)) < .001 && (!item || item.id === boardFor.id) && (item?.board || null) === boardFor.board, key = time + '/' + tracker.version; if (same && (key === rested || boardFor.board)) return;
+    rested = key; const state = window.KixotVodLive.at(tracker.story, time), seed = { map: state.map, tokens: window.KixotVodLive.tokens(state) }; if (same) { board.refill(seed); return; }
+    if (board.beside) board.close(); const visit = visitOf(mistake, moment, time); $('live').classList.add('is-editing'); board.open({ ...visit, seed, side: true }); $('liveTitle').textContent = 'Edit board';
   };
   const setLive = (next, keep = true) => {
     if (next && (!loaded || !objectUrl)) return; if (next && (liveBroken || !window.KixotVodTrack.able())) { message('This browser cannot run the live board. The board still works.'); return; }
-    liveOn = next; studio.classList.toggle('has-live', next); $('liveNow').setAttribute('aria-pressed', String(next)); if (keep) { prefs.live = next; savePrefs(); }
-    if (next) { if (!tracker.ready) tracker.load(objectUrl, adapter.duration()); tracker.start(local.currentTime); } else { tracker.stop(); studio.classList.remove('is-reading'); } fit(); renderFollowed(); if (next) { liveMap.lay(); drawLive(); }
+    liveOn = next; studio.classList.toggle('has-live', next); $('liveNow').setAttribute('aria-pressed', String(next)); if (keep) { prefs.board = next; savePrefs(); }
+    if (next) { if (!tracker.ready) tracker.load(objectUrl, adapter.duration()); tracker.start(local.currentTime); } else { tracker.stop(); studio.classList.remove('is-reading'); } if (!next && board.beside) board.close(); fit(); renderFollowed(); if (next) { liveMap.lay(); drawLive(); }
   };
-  const sizeLive = big => { studio.classList.toggle('is-map-first', big); $('liveSize').setAttribute('aria-pressed', String(big)); prefs.liveBig = big; fit(); };
+  // The bar between the video and the board shares the width between them.
+  const WIDE = 32, sizeLive = share => { prefs.share = Math.min(70, Math.max(20, share)); studio.style.setProperty('--share', prefs.share.toFixed(1)); $('liveGrip').setAttribute('aria-valuenow', Math.round(prefs.share)); $('liveSize').setAttribute('aria-pressed', String(prefs.share > 50)); };
+  const grip = $('liveGrip'); let pulled = null, pull = 0;
+  grip.addEventListener('pointerdown', event => { if (event.button) return; event.preventDefault(); grip.focus({ preventScroll: true }); const rect = $('live').getBoundingClientRect(); pulled = { id: event.pointerId, off: event.clientX - rect.left, right: rect.right }; studio.classList.add('is-sizing'); });
+  window.addEventListener('pointermove', event => { if (pulled?.id !== event.pointerId) return; const share = (pulled.right - event.clientX + pulled.off) / studio.clientWidth * 100; cancelAnimationFrame(pull); pull = requestAnimationFrame(() => sizeLive(share)); });
+  ['pointerup', 'pointercancel', 'blur'].forEach(type => window.addEventListener(type, () => { if (!pulled) return; pulled = null; studio.classList.remove('is-sizing'); savePrefs(); }));
+  grip.addEventListener('dblclick', () => { sizeLive(WIDE); savePrefs(); });
+  grip.addEventListener('keydown', event => { const step = { ArrowLeft: 2, ArrowRight: -2 }[event.key]; if (!step) return; event.preventDefault(); sizeLive(prefs.share + step); savePrefs(); });
 
   let shownRound = null, tickFrame = 0;
   const sync = () => {
@@ -251,7 +269,7 @@
   const success = expected => {
     if (expected !== token || loaded || !current) return;
     loaded = true; $('playerEmpty').hidden = true; local.hidden = false; local.playbackRate = Number($('speed').value);
-    persist(current); render(); fit(); sync(); message('Video ready.'); analytics('video_loaded'); sizeLive(prefs.liveBig); if (prefs.live) setLive(true); else if (!liveBroken) setTimeout(() => { if (expected === token && loaded) tracker.warm(); }, 1500);
+    persist(current); render(); fit(); sync(); message('Video ready.'); analytics('video_loaded');  if (prefs.board) setLive(true, false); else if (!liveBroken) setTimeout(() => { if (expected === token && loaded) tracker.warm(); }, 1500);
     startAnalysis(true);
   };
   const cleanPlayer = () => {
@@ -710,25 +728,32 @@
       if (boardFor === visit) await showFrame(time); return { ...best, off };
     } catch { if (!away || stuck) return null; stuck = true; reader?.terminate(); reader = null; return captureMinimap(hint, early); }
   };
-  const board = window.KixotVodBoard.create({ uid, prefs, savePrefs, inkButtons, capture: captureMinimap,
+  const board = window.KixotVodBoard.create({ uid, prefs, savePrefs, inkButtons, capture: captureMinimap, play: () => togglePlay(),
     // The whole visit to the board is one undo step in the review. Inside it, every change can be undone.
     change: next => {
       const { kind, id, time } = boardFor; if (!boardFor.kept) { boardFor.kept = true; remember(time); }
       if (kind === 'mistake') current.mistakes = current.mistakes.map(item => { if (item.id !== id) return item; const { board: old, ...rest } = item; return next ? { ...rest, board: next } : rest; });
       else { const others = (current.boards || []).filter(item => item.id !== id); if (next && others.length >= 500) return; current.boards = next ? [...others, { id, time, board: next }] : others; }
-      current.updated = new Date().toISOString(); persist(current);
+      boardFor.board = next; current.updated = new Date().toISOString(); persist(current); if (board.beside) render();
     },
-    closed() { if (liveOn) tracker.start(local.currentTime); [...studio.children].forEach(node => { node.inert = false; }); boardFor = null; syncInk(); render(); layer.refresh(true); wake(); studio.focus({ preventScroll: true }); }
+    closed(beside) {
+      if (beside) { const kept = boardFor?.kept; boardFor = null; $('live').classList.remove('is-editing'); $('liveTitle').textContent = 'Live board'; if (kept) render(); return; }
+      if (liveOn) tracker.start(local.currentTime); [...studio.children].forEach(node => { node.inert = false; }); boardFor = null; syncInk(); render(); layer.refresh(true); wake(); studio.focus({ preventScroll: true }); if (liveOn) drawLive(); }
   });
+  const visitOf = (mistake, moment, now) => {
+    const item = mistake || moment, time = item ? item.time : now, round = roundOf(time), title = mistake ? mistake.type : 'Board', id = item?.id || uid(); boardFor = { kind: mistake ? 'mistake' : 'moment', id, time, kept: false, board: item?.board || null };
+    return { saved: boardFor.board, title, detail: (round ? nameRound(round) + ', ' : '') + core.stamp(time), round: ((round ? nameRound(round, true) + ' ' : '') + title).slice(0, 28), id: ('vod' + id.replace(/[^A-Za-z0-9]/g, '')).slice(0, 24) };
+  };
   const openBoard = ({ mistake = null, moment = null } = {}) => {
-    if (!current || board.isOpen) return; if (!mistake && !moment && !loaded) return; playAfterTag = false; adapter.pause(); if (menu) closeMenu(); playAfterTag = false; setTool('pointer');
-    const now = adapter.currentTime(); if (!mistake && !moment) { mistake = current.mistakes.find(item => Math.abs(item.time - now) <= NEAR) || null; moment = mistake ? null : (current.boards || []).find(item => Math.abs(item.time - now) <= NEAR) || null; }
-    const item = mistake || moment, time = item ? item.time : now, round = roundOf(time), title = mistake ? mistake.type : 'Board', id = item?.id || uid(); boardFor = { kind: mistake ? 'mistake' : 'moment', id, time, kept: false }; if (loaded && Math.abs(local.currentTime - time) > .001) adapter.seek(time); tracker.stop();
+    if (!current || (board.isOpen && !board.beside)) return; if (!mistake && !moment && !loaded) return; playAfterTag = false; adapter.pause(); if (menu) closeMenu(); playAfterTag = false; setTool('pointer');
+    const now = adapter.currentTime(); if (!mistake && !moment) ({ mistake = null, moment = null } = savedAt(now));
+    // What the live board already knows about this moment does not have to be read again.
+    const time = (mistake || moment)?.time ?? now, seed = board.beside && Math.abs(boardFor.time - time) < .001 ? board.now : null; if (board.beside) board.close(); const visit = visitOf(mistake, moment, now); if (loaded && Math.abs(local.currentTime - time) > .001) adapter.seek(time); tracker.stop();
     [...studio.children].forEach(node => { if (node.id !== 'board') node.inert = true; });
-    board.open({ saved: item?.board || null, title, detail: (round ? nameRound(round) + ', ' : '') + core.stamp(time), round: ((round ? nameRound(round, true) + ' ' : '') + title).slice(0, 28), id: ('vod' + id.replace(/[^A-Za-z0-9]/g, '')).slice(0, 24) });
+    board.open({ ...visit, seed });
   };
   $('boardNow').addEventListener('click', () => openBoard());
-  $('liveNow').addEventListener('click', () => setLive(!liveOn)); $('liveClose').addEventListener('click', () => setLive(false)); $('liveEdit').addEventListener('click', () => openBoard()); $('liveSize').addEventListener('click', () => { sizeLive(!prefs.liveBig); savePrefs(); });
+  $('liveNow').addEventListener('click', () => setLive(!liveOn)); $('liveClose').addEventListener('click', () => setLive(false)); $('liveEdit').addEventListener('click', () => openBoard()); $('liveSize').addEventListener('click', () => { sizeLive(prefs.share > 50 ? WIDE : 60); savePrefs(); }); sizeLive(prefs.share);
   $('tagBoard').addEventListener('click', () => { const id = menu?.item?.id; if (!id) return; saveTyped(); const mistake = current.mistakes.find(item => item.id === id); if (mistake) openBoard({ mistake }); });
   $('countScope').addEventListener('click', event => { const scope = event.target.closest('button')?.dataset.scope; if (scope) { scopeAll = scope === 'all'; renderCounts(); } });
 
@@ -800,7 +825,7 @@
   const toolKeys = { v: 'pointer', p: 'pen', l: 'line', b: 'box', w: 'text', e: 'eraser' };
   const keys = { t: openTag, k: () => openBoard(), g: () => setLive(!liveOn), m: toggleMute, f: toggleFull, ',': () => stepFrame(-1), '.': () => stepFrame(1), '[': () => jumpRound(-1), ']': () => jumpRound(1) };
   document.addEventListener('keydown', event => {
-    if (studio.hidden || board.isOpen || event.defaultPrevented || typing(event.target)) return;
+    if (studio.hidden || (board.isOpen && !board.beside) || event.defaultPrevented || typing(event.target)) return;
     const key = event.key.toLowerCase(), run = action => { event.preventDefault(); action(); }; if (full) wake(1500);
     if (event.ctrlKey || event.metaKey) {
       if (event.altKey) return;

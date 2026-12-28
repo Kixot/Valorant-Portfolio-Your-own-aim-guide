@@ -12,13 +12,14 @@
 
   // Until a picture has loaded, and if it cannot, an agent shows initials and an ability its kind.
   const ART = 'assets/valorant/board/', painted = (node, name) => { const picture = new Image(); picture.alt = ''; picture.draggable = false; picture.decoding = 'async'; picture.addEventListener('load', () => node.replaceChildren(picture)); picture.src = ART + name + '.webp'; return node; };
+  const bomb = () => { const picture = new Image(); picture.alt = ''; picture.draggable = false; picture.className = 'bomb'; picture.src = ART + 'spike.svg'; return picture; };
   const face = id => { const agent = agentOf(id), node = element('span', agent ? agent.short : '?', 'face'); return agent ? painted(node, 'agent-' + id) : node; };
   const glyph = what => { const ability = core.abilityOf(what), node = element('span', undefined, 'glyph'); node.append(icon('u-' + (ability ? ability.icon : what))); return ability ? painted(node, 'util-' + what.replace('.', '-')) : node; };
 
 
-  const create = ({ uid, prefs, savePrefs, inkButtons, change, closed, capture }) => {
+  const create = ({ uid, prefs, savePrefs, inkButtons, change, closed, capture, play }) => {
     const root = $('board'), field = $('boardField'), sheet = $('boardMap'), tokens = $('boardTokens'), picture = $('boardPicture'), bench = $('boardBench');
-    let board = null, tool = 'pointer', side = 'me', armed = null, chosen = null, past = [], future = [], drag = null, turn = 0;
+    let beside = false, board = null, tool = 'pointer', side = 'me', armed = null, chosen = null, past = [], future = [], drag = null, turn = 0;
     const blank = () => ({ map: prefs.map, tokens: [], happened: [] }), find = id => board.tokens.find(token => token.id === id);
     const say = text => { $('boardStatus').textContent = text; };
     const filled = () => !!(board.tokens.length || board.happened.length);
@@ -36,7 +37,7 @@
     const tokenNode = token => {
       const node = element('button', undefined, 'token token--' + token.kind + (smoky(token) ? ' token--smoke' + (fx.pictureOf(core.abilityOf(token.what)) ? '' : ' is-plain') : '')); node.type = 'button'; node.dataset.id = token.id; node.dataset.side = token.side || 'none'; if (token.kind === 'utility') { const ability = core.abilityOf(token.what); if (ability) node.style.setProperty('--tone', fx.toneOf(ability, token.side === 'foe')); if (smoky(token)) node.style.setProperty('--wide', ability.size * 200 / spanOf(board.map) + '%'); } node.setAttribute('aria-pressed', String(token.id === chosen));
       const who = token.side === 'me' ? 'Me, ' : token.side === 'foe' ? 'Enemy ' : ''; node.setAttribute('aria-label', who + nameOf(token)); node.title = nameOf(token);
-      node.append(token.kind === 'agent' ? face(token.what) : token.kind === 'spike' ? icon('spike') : glyph(token.what)); if (token.side === 'me') node.append(element('b', 'me')); place(node, token); if (token.kind === 'utility' && fx.badged(core.abilityOf(token.what) || {})) node.classList.add('token--point'); return node;
+      node.append(token.kind === 'agent' ? face(token.what) : token.kind === 'spike' ? bomb() : glyph(token.what)); if (token.side === 'me') node.append(element('b', 'me')); place(node, token); if (token.kind === 'utility' && fx.badged(core.abilityOf(token.what) || {})) node.classList.add('token--point'); return node;
     };
     // What an ability covers, to the scale of the map. Circles, bars and crosses sit around the icon, the rest starts at it.
     const START = { lane: 1, line: 1, cone: 1 }, covers = token => core.abilityOf(token.what)?.shape, traced = token => !!token.path && !!covers(token), long = token => token.size ? token.size / 10 : core.abilityOf(token.what).size;
@@ -99,7 +100,7 @@
     };
     const sideRow = element('div', undefined, 'seg seg--side'); sideRow.setAttribute('role', 'group'); sideRow.setAttribute('aria-label', 'Side'); SIDES.forEach(([id, label]) => { const node = element('button', label, 'seg__btn'); node.type = 'button'; node.dataset.side = id; node.addEventListener('click', () => { side = id; renderBench(); }); sideRow.append(node); });
     const crew = element('div', undefined, 'bench__agents'); crew.append(...core.AGENTS.map(agent => seat({ kind: 'agent', what: agent.id }, agent.name, element('span', agent.short, 'face'), element('span', agent.name, 'seat__name'))));
-    bench.append(sideRow, crew, seat({ kind: 'spike' }, 'Spike', icon('spike'), element('span', 'Spike', 'seat__name')));
+    bench.append(sideRow, crew, seat({ kind: 'spike' }, 'Spike', bomb(), element('span', 'Spike', 'seat__name')));
     const kitHost = $('boardKit'), showKit = id => {
       if (kit === id || !core.KITS[id]) return; kit = id; const agent = agentOf(id), head = element('div', undefined, 'kit__head'); for (let i = shelf.length; i--;) if (shelf[i].item.kind === 'utility') shelf.splice(i, 1);
       head.append(face(id), element('b', agent.name)); kitHost.replaceChildren(head, ...core.KITS[id].map(ability => seat({ kind: 'utility', what: ability.id }, ability.name, glyph(ability.id), element('span', ability.name, 'seat__label')))); prefs.kit = id; savePrefs();
@@ -134,7 +135,7 @@
     picture.addEventListener('load', () => { if (board && !mapOf(board.map)?.own) picture.hidden = false; }); picture.addEventListener('error', () => { delete sheet.dataset.source; say('This map could not load. Check the connection.'); });
     select.addEventListener('change', () => { prefs.map = select.value; savePrefs(); put({ map: select.value }); });
     // The wheel zooms at the cursor, dragging empty map moves it. Tokens keep their size.
-    let zoom = 1, pan = { x: 0, y: 0 }, queued = 0; const base = () => Math.max(120, Math.floor(Math.min(field.clientWidth - 28, field.clientHeight - 28)));
+    let zoom = 1, pan = { x: 0, y: 0 }, queued = 0; const base = () => Math.max(120, Math.floor(Math.min(field.clientWidth, field.clientHeight) - (beside ? 16 : 28)));
     const lay = () => {
       sheet.style.setProperty('--near', Math.min(1.8, Math.max(1, Math.sqrt(zoom))).toFixed(3));
       const { clientWidth: w, clientHeight: h } = field, size = Math.round(base() * zoom), most = zoom > 1 ? (size - base()) / 2 + 40 : 0; pan = { x: Math.min(most, Math.max(-most, pan.x)), y: Math.min(most, Math.max(-most, pan.y)) };
@@ -243,27 +244,34 @@
     $('practiseGo').addEventListener('click', event => { const result = sent ? window.KixotScenImport.send(sent) : 'failed'; if (result === 'failed') { event.preventDefault(); $('practiseText').replaceChildren(element('p', 'This round could not be saved in the browser.')); return; } closePractise(); say(result === 'full' ? 'My rounds is full, so it opened without saving.' : 'Saved to My rounds.'); });
     card.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closePractise(); } });
 
-    const close = () => { if (root.hidden) return; card.hidden = true; root.hidden = true; drag = null; setTool('pointer'); board = null; past = []; future = []; closed(); };
-    let roundName = '', roundId = ''; const open = ({ saved, title, detail, round, id }) => { roundName = round; roundId = id;
-      root.hidden = false; $('boardTitle').textContent = title; $('boardDetail').textContent = detail; board = saved || blank(); past = []; future = []; chosen = armed = null; zoom = 1; pan = { x: 0, y: 0 }; side = board.tokens.some(token => token.side === 'me') ? 'foe' : 'me'; say('');
-      delete sheet.dataset.source; dress(); showKit(core.KITS[prefs.kit] ? prefs.kit : 'omen'); syncStyle(); setTool('pointer'); fit(); render(); root.focus({ preventScroll: true }); if (!saved) { say('Reading your minimap.'); read(false); }
+    const close = () => { if (root.hidden) return; const was = beside; card.hidden = true; root.hidden = true; bin.hidden = true; drag?.ghost?.remove(); drag = null; root.classList.remove('is-dragging'); setTool('pointer'); board = null; past = []; future = []; beside = false; closed(was); };
+    let roundName = '', roundId = ''; const seeded = (seed, before = []) => { const free = [...before]; return seed.tokens.map(token => { const i = free.findIndex(old => old.kind === token.kind && old.what === token.what && old.side === token.side); return { id: i < 0 ? uid() : free.splice(i, 1)[0].id, ...token }; }); };
+    // Beside the video it is part of the live board: same place, same size, and the video keeps its keys.
+    const home = document.createComment(''), pane = $('live'); root.before(home);
+    const dock = next => { beside = next; root.classList.toggle('is-side', next); if (next) { if (root.parentNode !== pane) pane.append(root); root.setAttribute('role', 'group'); root.removeAttribute('aria-modal'); } else { if (root.parentNode === pane) home.after(root); root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); } };
+    const open = ({ saved, seed = null, title, detail, round, id, side: next = false }) => { roundName = round; roundId = id;
+      dock(next); root.hidden = false; $('boardTitle').textContent = title; $('boardDetail').textContent = detail; board = saved || (seed ? { map: seed.map, tokens: seeded(seed), happened: [] } : blank()); past = []; future = []; chosen = armed = null; zoom = 1; pan = { x: 0, y: 0 }; side = board.tokens.some(token => token.side === 'me') ? 'foe' : 'me'; say('');
+      if (!beside) delete sheet.dataset.source; const mine = seed && board.tokens.find(token => token.side === 'me')?.what; dress(); showKit(mine || (core.KITS[prefs.kit] ? prefs.kit : 'omen')); syncStyle(); setTool('pointer'); fit(); render(); if (beside) return; root.focus({ preventScroll: true }); if (!saved && !seed) { say('Reading your minimap.'); read(false); }
     };
+    // Until something is changed by hand, the board beside the video follows what is read.
+    const refill = seed => { if (!beside || root.hidden || drag || past.length || future.length) return; const next = { ...board, map: seed.map, tokens: seeded(seed, board.tokens) }; if (JSON.stringify(next) === JSON.stringify(board)) return; board = next; if (!find(chosen)) chosen = null; render(); };
     const clicks = { boardClose: close, boardUndo: () => travel(past, future), boardRedo: () => travel(future, past), boardClear: () => put({ happened: [] }), boardRead: () => { say('Reading your minimap.'); read(true); }, boardPractise: () => openPractise(), practiseClose: () => closePractise() };
     for (const [id, run] of Object.entries(clicks)) $(id).addEventListener('click', () => run());
     root.querySelectorAll('[data-board-tool]').forEach(node => node.addEventListener('click', () => setTool(node.dataset.boardTool)));
     const letters = { v: 'pointer', p: 'pen', l: 'line', b: 'box', w: 'text', e: 'eraser' };
     root.addEventListener('keydown', event => {
-      event.stopPropagation(); if (event.target.closest('input, select, textarea') || !$('practise').hidden) return; const key = event.key.toLowerCase(), run = action => { event.preventDefault(); action(); };
-      if (event.ctrlKey || event.metaKey) { if (key === 'z') run(() => event.shiftKey ? travel(future, past) : travel(past, future)); else if (key === 'y') run(() => travel(future, past)); return; } if (event.altKey) return;
+      if (!beside) event.stopPropagation(); if (event.target.closest('input, select, textarea') || !$('practise').hidden) return; const key = event.key.toLowerCase(), run = action => { event.preventDefault(); action(); };
+      if (beside && key === ' ' && event.target.closest('.token')) { run(play); return; }
+      if (event.ctrlKey || event.metaKey) { if (beside && !past.length && !future.length) return; if (key === 'z') run(() => event.shiftKey ? travel(future, past) : travel(past, future)); else if (key === 'y') run(() => travel(future, past)); return; } if (event.altKey) return;
       const token = find(chosen) || find(event.target.closest('.token')?.dataset.id), step = { arrowup: [0, -1], arrowdown: [0, 1], arrowleft: [-1, 0], arrowright: [1, 0] }[key];
       if (step && token) { chosen = token.id; run(() => put({ tokens: board.tokens.map(other => other.id === token.id ? { ...other, x: clamp(other.x + step[0] * (event.shiftKey ? 300 : 60)), y: clamp(other.y + step[1] * (event.shiftKey ? 300 : 60)) } : other) })); return; }
       if ((key === 'delete' || key === 'backspace') && token) { run(() => removeToken(token.id)); return; }
       if (key === 'enter' && event.target.closest('.token')) { run(() => { chosen = token.id; renderTokens(); }); return; }
-      if (key === 'escape') { run(() => { if (tool !== 'pointer') setTool('pointer'); else if (armed || chosen) { armed = chosen = null; renderTokens(); renderBench(); say(''); } else close(); }); return; }
+      if (key === 'escape') { run(() => { if (tool !== 'pointer') setTool('pointer'); else if (armed || chosen) { armed = chosen = null; renderTokens(); renderBench(); say(''); } else if (!beside) close(); }); return; }
       const scale = { '+': 1.3, '=': 1.3, '-': 1 / 1.3, 0: 1 / zoom }[key]; if (scale) { run(() => zoomTo(zoom * scale)); return; }
       if (letters[key] && !event.repeat) run(() => setTool(letters[key]));
     });
-    return Object.freeze({ open, close, say, get isOpen() { return !root.hidden; } });
+    return Object.freeze({ open, close, refill, say, get isOpen() { return !root.hidden; }, get beside() { return beside && !root.hidden; }, get now() { return board && { map: board.map, tokens: board.tokens.map(({ id, ...token }) => token) }; } });
   };
   window.KixotVodBoard = Object.freeze({ create, nameOf });
 })();

@@ -28,31 +28,31 @@
     const drawPeople = (state, now, time, calm) => {
       const size2 = [...state.people].sort((a, b) => (a.side === 'me') - (b.side === 'me'));
       for (const item of size2) {
-        const key = (item.side === 'foe' ? 'foe.' : '') + item.id + '.' + item.life; let mover = people.get(key); if (!mover) people.set(key, mover = person(item.id)); mover.now = now;
+        const key = (item.side === 'foe' ? 'foe.' : '') + item.id + '.' + item.life + (item.leg ? '/' + item.leg : ''); let mover = people.get(key); if (!mover) people.set(key, mover = person(item.id)); mover.now = now; mover.id = item.id; mover.foe = item.side === 'foe';
         // Small corrections are eased into. After a jump in the video, or a teleport, everyone is simply there.
         const far = mover.x === null ? Infinity : Math.hypot(item.x - mover.x, item.y - mover.y), ease = far > UNIT * .09 || !calm ? 1 : 1 - Math.exp(-calm / 70); mover.x = mover.x === null ? item.x : mover.x + (item.x - mover.x) * ease; mover.y = mover.y === null ? item.y : mover.y + (item.y - mover.y) * ease;
         const old = item.side === 'foe' ? Math.max(0, item.age || 0) : 0, fade = item.dead ? Math.max(.25, 1 - item.age / 3) : Math.max(.3, 1 - old / 2.6); put(mover.node, mover.x, mover.y); mover.node.dataset.side = item.side; mover.node.style.opacity = fade.toFixed(2); mover.node.classList.toggle('is-dead', !!item.dead); mover.node.classList.toggle('is-blind', !!item.flashed);
         const seen = item.look !== undefined && !item.dead; mover.cone.style.opacity = seen ? '' : '0'; if (seen) { const turn = mover.look === null ? 0 : ((item.look - mover.look) % 360 + 540) % 360 - 180; mover.look = mover.look === null || !calm ? item.look : mover.look + turn * (1 - Math.exp(-calm / 90)); mover.cone.style.transform = `rotate(${mover.look.toFixed(1)}deg)`; }
       }
       // Two agents on one spot step aside just enough to both show.
-      const list = [...people.values()].filter(item => item.now === now), room = parseFloat(sheet.style.getPropertyValue('--token')) * .62; for (const item of list) { item.a = item.b = 0; } for (let round = 0; round < 4; round++) for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const p = list[i], q = list[j]; let dx = (q.x - p.x) / UNIT * size + q.a - p.a, dy = (q.y - p.y) / UNIT * size + q.b - p.b, far = Math.hypot(dx, dy); if (far >= room) continue; if (far < .5) { dx = Math.cos(i * 2.4 + j); dy = Math.sin(i * 2.4 + j); far = 1; } const push = (room - far) / far / 2; p.a -= dx * push; p.b -= dy * push; q.a += dx * push; q.b += dy * push; }
+      const list = [...people.values()].filter(item => item.now === now), room = parseFloat(sheet.style.getPropertyValue('--token')) * .56; const shifts = list.map(item => ({ x: item.x / UNIT * size, y: item.y / UNIT * size, a: item.a, b: item.b })); live.aside(shifts, room, calm); list.forEach((item, i) => { item.a = shifts[i].a; item.b = shifts[i].b; });
       for (const item of list) item.body.style.transform = `translate(calc(-50% + ${item.a.toFixed(1)}px), calc(-50% + ${item.b.toFixed(1)}px))`; sweep(people, now);
-      if (state.spike) { if (!spike) { spike = element('div', 'mover mover--spike'); spike.innerHTML = '<span><svg class="ico" aria-hidden="true"><use href="#i-spike"/></svg></span>'; folk.append(spike); } put(spike, state.spike.x, state.spike.y); spike.classList.toggle('is-carried', state.people.some(item => item.side !== 'foe' && Math.hypot(item.x - state.spike.x, item.y - state.spike.y) < UNIT * .035)); } else if (spike) { spike.remove(); spike = null; }
+      if (state.spike) { if (!spike) { spike = element('div', 'mover mover--spike'); const icon = new Image(); icon.alt = ''; icon.draggable = false; icon.src = ART + 'spike.svg'; spike.append(icon); folk.append(spike); } const holder = state.spike.by && list.find(item => item.id === state.spike.by && !item.foe); put(spike, holder ? holder.x : state.spike.x, holder ? holder.y : state.spike.y, holder ? ` translate(${holder.a.toFixed(1)}px, ${holder.b.toFixed(1)}px)` : ''); spike.classList.toggle('is-carried', !!holder); } else if (spike) { spike.remove(); spike = null; }
     };
     // Utility, exactly as large and as long as it is on the map, in the colour of whoever used it.
     const drawTools = (state, now) => {
-      const count = {}; for (const item of state.tools) {
-        const ability = core.abilityOf(item.what); if (!ability) continue; const span = spanOf(map), base = item.side + item.what, nth = count[base] = (count[base] || 0) + 1, key = base + '#' + Math.round(item.x / 260) + ',' + Math.round(item.y / 260) + (item.path ? 'p' : ''), moving = !ability.shape; const name = moving ? base + '#' + nth : key;
-        let thing = things.get(name); const shape = item.path || ability.shape, sketch = item.path ? Math.round(long(item.path) / 120) : 0;
+      for (const item of state.tools) {
+        // Drawn once and left alone. It is only drawn again when more of it turns out to be there.
+        const ability = core.abilityOf(item.what); if (!ability) continue; const span = spanOf(map), name = item.side + item.key; let thing = things.get(name); const shape = !item.fly && (item.path || (ability.shape && !['line', 'bar'].includes(ability.shape))), sketch = item.path ? item.path.join() : '';
         if (!thing || thing.sketch !== sketch) {
           thing?.node.remove(); const node = element('div', 'thing' + (ability.shape === 'smoke' ? ' thing--smoke' : '')); node.dataset.side = item.side; node.style.setProperty('--tone', fx.toneOf(ability, item.side === 'foe'));
           if (shape) { const made = fx.make(ability, { foe: item.side === 'foe', ...(item.path ? { path: item.path.map(point => point.map(value => value / UNIT * span)) } : {}) }), hold = element('div', 'thing__shape'); hold.append(made.node); hold.style.width = made.w / span * 100 + 'cqw'; hold.style.height = made.h / span * 100 + 'cqw'; hold.style.left = -made.x / span * 100 + 'cqw'; hold.style.top = -made.y / span * 100 + 'cqw'; hold.style.transformOrigin = made.x / made.w * 100 + '% ' + made.y / made.h * 100 + '%'; node.append(hold); node.hold = hold; }
-          if (!(ability.shape === 'smoke' && fx.pictureOf(ability)) && !(shape && fx.badged(ability) && !item.path)) { const token = element('span', 'thing__icon'); token.append(art('util-' + item.what.replace('.', '-'))); node.append(token); }
+          if ((item.fly || !(ability.shape === 'smoke' && fx.pictureOf(ability))) && !(shape && fx.badged(ability) && !item.path)) { const token = element('span', 'thing__icon'); token.append(art('util-' + item.what.replace('.', '-'))); node.append(token); }
           node.style.setProperty('--late', thing ? '0s' : ''); if (thing) node.classList.add('is-kept'); ground.append(node); things.set(name, thing = { node, sketch });
         }
         thing.now = now; put(thing.node, item.x, item.y);
         // What points somewhere points away from whoever used it.
-        if (thing.node.hold && !item.path && !['smoke', 'circle'].includes(ability.shape)) { const owner = state.people.find(other => other.id === ability.agent && (other.side === 'foe') === (item.side === 'foe')); if (thing.turn === undefined && (item.turn !== undefined || owner)) thing.turn = item.turn ?? (Math.hypot(item.x - owner.x, item.y - owner.y) > UNIT * .02 ? Math.atan2(item.y - owner.y, item.x - owner.x) * 180 / Math.PI : owner.look ?? 270); thing.node.hold.style.rotate = (thing.turn ?? 270) + 'deg'; }
+        if (thing.node.hold && !item.path && !['smoke', 'circle'].includes(ability.shape)) thing.node.hold.style.rotate = (item.turn ?? 270) + 'deg';
       } sweep(things, now);
     };
     // A cast shows as a pulse with the ability's icon on whoever used it. A flash lights up what is in front of them.

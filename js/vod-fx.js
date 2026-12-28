@@ -60,7 +60,7 @@
   const make = (ability, { long = ability.size, path = null, foe = false } = {}) => {
     const { shape, size } = ability, fill = toneOf(ability, foe), wide = broad(ability), picture = pictureOf(ability);
     if (path) {
-      const wall = ability.id === 'sova.3', thick = wall ? ability.wide : LEAST, pad = thick, xs = path.map(point => point[0]), ys = path.map(point => point[1]), left = Math.min(...xs) - pad, top = Math.min(...ys) - pad;
+      const wall = ability.id === 'sova.3' || (shape === 'lane' && !['neon.0', 'iso.0'].includes(ability.id)), thick = ability.id === 'sova.3' ? ability.wide : wall ? 3 : LEAST, pad = thick, xs = path.map(point => point[0]), ys = path.map(point => point[1]), left = Math.min(...xs) - pad, top = Math.min(...ys) - pad;
       return plain(Math.max(...xs) + pad - left, Math.max(...ys) + pad - top, -left, -top, draw('path', { d: curve(path.map(([x, y]) => [x - left, y - top])), fill: 'none', stroke: fill, 'stroke-width': thick, 'stroke-opacity': wall ? .7 : .95, 'stroke-linecap': wall ? 'butt' : 'round', 'stroke-linejoin': 'round' }));
     }
     if (picture) { const node = new Image(), w = shape === 'smoke' ? size * 2 : long, h = shape === 'smoke' ? size * 2 : wide; node.alt = ''; node.draggable = false; node.decoding = 'async'; node.src = ART + picture + '.webp'; return { node, w, h, x: w / 2, y: h / 2 }; }

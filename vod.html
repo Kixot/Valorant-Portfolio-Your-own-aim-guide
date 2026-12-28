@@ -201,7 +201,8 @@
       </div>
     </div>
     <section class="live" id="live" aria-label="Live board">
-      <div class="live__head"><b>Live board</b><button type="button" class="panel-btn panel-btn--wide" id="liveEdit" title="Put this moment on the board (K)">Edit this moment</button><button type="button" class="ink-btn" id="liveSize" aria-pressed="false" aria-label="Bigger map" title="Bigger map"><svg class="ico" aria-hidden="true"><use href="#i-full"/></svg></button><button type="button" class="ink-btn" id="liveClose" aria-label="Close the live board" title="Close (G)"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+      <div class="live__grip" id="liveGrip" role="separator" aria-orientation="vertical" aria-label="Resize the video and the board" aria-valuemin="20" aria-valuemax="70" aria-valuenow="32" tabindex="0" title="Drag to resize"></div>
+      <div class="live__head"><b id="liveTitle">Live board</b><button type="button" class="panel-btn panel-btn--wide" id="liveEdit" title="Open the full board (K)">Full board</button><button type="button" class="ink-btn" id="liveSize" aria-pressed="false" aria-label="Bigger map" title="Bigger map"><svg class="ico" aria-hidden="true"><use href="#i-full"/></svg></button><button type="button" class="ink-btn" id="liveClose" aria-label="Close the live board" title="Close (G)"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button></div>
       <div class="live__field" id="liveField"><div class="live__map" id="liveMap"><img id="livePicture" alt="" draggable="false" hidden /><div class="live__sites" id="liveSites" aria-hidden="true"></div><div class="live__ground" id="liveGround"></div><svg class="live__trails" id="liveTrails" viewBox="0 0 100 100" aria-hidden="true"></svg><div class="live__folk" id="liveFolk"></div></div><p class="live__status" id="liveStatus" role="status" hidden></p></div>
       <div class="live__feed" id="liveFeed"></div>
     </section>

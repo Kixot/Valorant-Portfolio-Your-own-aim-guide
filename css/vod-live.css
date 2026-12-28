@@ -1,9 +1,16 @@
 /* The live board beside the video. */
 .live { display: none; }
-.studio.has-live { grid-template-columns: var(--rail) minmax(0, 1fr) minmax(0, var(--live, .82fr)); grid-template-areas: "top top top" "rail stage live" "rail bar bar"; }
-.studio.has-live.has-panel { grid-template-columns: var(--rail) var(--panel) minmax(0, 1fr) minmax(0, var(--live, .82fr)); grid-template-areas: "top top top top" "rail panel stage live" "rail panel bar bar"; }
-.studio.is-map-first { --live: 2.1fr; }
-.has-live .live { grid-area: live; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, .055), transparent 62%), #070707; border-left: 1px solid var(--edge); --team: #40e0c8; --foe: #ff4655; }
+/* The bar between them sets the share. The video always keeps some room. */
+.studio.has-live { --side: clamp(260px, calc(var(--share, 32) * 1vw), calc(100vw - var(--rail) - 380px)); }
+.studio.has-live.has-panel { --side: clamp(260px, calc(var(--share, 32) * 1vw), calc(100vw - var(--rail) - var(--panel) - 380px)); }
+.studio.has-live { grid-template-columns: var(--rail) minmax(0, 1fr) var(--side); grid-template-areas: "top top top" "rail stage live" "rail bar bar"; }
+.studio.has-live.has-panel { grid-template-columns: var(--rail) var(--panel) minmax(0, 1fr) var(--side); grid-template-areas: "top top top top" "rail panel stage live" "rail panel bar bar"; }
+.has-live .live { grid-area: live; position: relative; z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, .055), transparent 62%), #070707; border-left: 1px solid var(--edge); --team: #40e0c8; --foe: #ff4655; }
+.live__grip { position: absolute; z-index: 12; top: 0; bottom: 0; left: -7px; width: 14px; cursor: col-resize; touch-action: none; }
+.live__grip::before { content: ""; position: absolute; top: 0; bottom: 0; left: 6px; width: 1px; background: #fff; opacity: 0; transition: opacity .15s; }
+.live__grip::after { content: ""; position: absolute; top: 50%; left: 4px; width: 5px; height: 46px; background: #8a8a8a; border-radius: 3px; transform: translateY(-50%); transition: background .15s, height .15s; }
+.live__grip:hover::before, .is-sizing .live__grip::before { opacity: .8; } .live__grip:hover::after, .live__grip:focus-visible::after, .is-sizing .live__grip::after { height: 64px; background: #fff; }
+.studio .live__grip:focus-visible { outline: none; } .is-sizing, .is-sizing * { cursor: col-resize !important; }
 .live__head { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 10px 0 16px; }
 .live__head b { display: flex; align-items: center; gap: 9px; margin-right: auto; font-size: 13px; }
 .live__head b::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #fff; }
@@ -34,8 +41,9 @@
 .mover.is-dead .mover__body::before, .mover.is-dead .mover__body::after { content: ""; position: absolute; z-index: 1; top: 50%; left: 14%; width: 72%; height: 2px; background: #fff; border-radius: 1px; rotate: 45deg; } .mover.is-dead .mover__body::after { rotate: -45deg; }
 .mover__eye { position: absolute; inset: -5px; border-radius: 50%; opacity: 0; background: radial-gradient(circle, #fff 38%, rgba(255, 255, 255, .5) 62%, transparent 72%); transition: opacity .45s; }
 .mover.is-blind .mover__eye { opacity: .94; transition: opacity .05s; }
-.mover--spike { z-index: 4; } .mover--spike span { position: absolute; display: grid; place-items: center; width: calc(var(--token) * .74); height: calc(var(--token) * .74); color: #141000; background: #ffd23f; border-radius: 34%; transform: translate(-50%, -50%); }
-.mover--spike .ico { width: 72%; height: 72%; stroke-width: 1.8; } .mover--spike.is-carried span { scale: .72; translate: 45% -45%; }
+.mover--spike { z-index: 4; } .mover--spike img { position: absolute; top: calc(var(--token) * -.42); left: calc(var(--token) * -.46); width: calc(var(--token) * .92); height: calc(var(--token) * .84); }
+/* On someone it always hangs in the same corner of their icon. */
+.mover--spike.is-carried img { top: calc(var(--token) * -.72); left: calc(var(--token) * .1); width: calc(var(--token) * .62); height: calc(var(--token) * .56); }
 
 .thing__shape { position: absolute; animation: live-grow .32s cubic-bezier(.2, .9, .3, 1); } .thing__shape > * { display: block; width: 100%; height: 100%; }
 .thing__icon { position: absolute; display: grid; place-items: center; width: calc(var(--token) * .86); height: calc(var(--token) * .86); background: #0b0c0e; border: 1.5px solid var(--tone); border-radius: 50%; transform: translate(-50%, -50%); animation: live-in .2s ease-out; }
@@ -62,18 +70,33 @@
 /* What has been followed already, under the video's own line. */
 .track__live { position: absolute; right: 6px; bottom: 1px; left: 6px; height: 2px; pointer-events: none; } .track__live i { position: absolute; height: 100%; background: rgba(255, 255, 255, .55); border-radius: 1px; }
 
-@media (max-width: 1080px) { .live__feed { height: 78px; } }
 @media (max-width: 900px), (max-height: 520px) { .live__feed { display: none; } .live__head .panel-btn--wide { display: none; } }
 @media (prefers-reduced-motion: reduce) { .castmark__light { animation-duration: .01s; } }
 
 /* Fullscreen: the video and the map share the screen. */
 @media (orientation: landscape) {
-  .studio.is-full.has-live { --side: 40vw; } .studio.is-full.is-map-first { --side: 62vw; }
   .is-full.has-live .live { position: absolute; z-index: 2; inset: 0 0 0 auto; width: var(--side); }
   .is-full.has-live .studio__stage, .is-full.has-live .studio__bar, .is-full.has-live .studio__top { right: var(--side); }
 }
 /* Upright screens: the map takes the panel's place. */
 @media (max-width: 700px), (max-width: 1000px) and (orientation: portrait) {
   .studio.has-live, .studio.has-live.has-panel { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "stage" "bar" "ink" "rail" "panel"; }
-  .has-live .live { grid-area: panel; z-index: 1; border: 0; } .has-live .live__feed { display: none; }
+  .has-live .live { grid-area: panel; z-index: 1; border: 0; } .live__grip { display: none; } .has-live .live__feed { display: none; }
 }
+
+/* Paused: the board itself, on the same map in the same place, with its tools where the news was. */
+.is-editing .live__field, .is-editing .live__feed { display: none; }
+.is-editing .live__head b::before { border-radius: 1px; }
+.board.is-side { position: relative; inset: auto; z-index: 1; grid-row: 2 / -1; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 46px 96px; grid-template-areas: "field field" "rail kit" "bench bench"; min-width: 0; background: none; }
+.is-side .board__top, .is-side .kit__head, .is-side .seat__label, .is-side .rail-btn span, .is-side .rail-btn kbd { display: none; }
+.is-side .board__field { background: none; } .is-side .board__dots { display: none; }
+.is-side .board__rail { flex-direction: row; align-items: center; gap: 6px; padding: 0 4px 0 10px; overflow: visible; border: 0; border-top: 1px solid var(--edge); }
+.is-side .board__rail .rail-set { display: flex; gap: 2px; margin: 0; padding: 0; border: 0; } .is-side .board__rail .rail-btn { width: 29px; height: 30px; border-radius: 9px; } .is-side .board__rail .rail-btn .ico { width: 16px; height: 16px; } .is-side .board__rail .ink-btn { width: 25px; height: 30px; }
+.is-side .board__kit { flex-direction: row; align-items: center; gap: 4px; padding: 0 12px 0 0; overflow: auto hidden; background: none; border: 0; border-top: 1px solid var(--edge); }
+.board.is-side .board__kit .seat { display: grid; grid-template-columns: 1fr; place-items: center; flex: 0 1 32px; min-width: 24px; height: 32px; min-height: 0; padding: 0; border-radius: 10px; } .board.is-side .board__kit .seat .glyph { width: 24px; height: 24px; padding: 2px; background: none; }
+.is-side .kit__head + .seat { margin-left: auto; }
+.is-side .board__bench { grid-template-columns: auto minmax(0, 1fr) 36px; gap: 8px; padding: 6px 12px 10px; background: none; }
+.is-side .bench__agents { grid-template-columns: repeat(10, minmax(24px, 1fr)); gap: 3px; overflow: auto hidden; scrollbar-width: none; } .is-side .bench__agents::-webkit-scrollbar { display: none; }
+.is-side .seat { height: 26px; border-radius: 8px; } .is-side .bench__agents .seat .face { width: 24px; height: auto; aspect-ratio: 1; } .is-side .bench__agents .seat__name { display: none; } .is-side .seat--spike { height: 84px; }
+.is-side .board__zoom { right: 10px; bottom: 10px; min-height: 0; } .is-side .board__zoom .ink-btn { width: 28px; height: 26px; } .is-side .board__zoom #boardZoomFit { width: 44px; }
+.is-side .board__status { top: 8px; left: 10px; } .is-side .board__bin { top: 8px; right: 10px; }

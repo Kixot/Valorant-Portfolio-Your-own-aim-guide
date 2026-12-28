@@ -19,7 +19,7 @@ test('a death shows for a moment, and the next round brings them back', () => {
 test('a wall appears when it goes up, exactly as drawn, and leaves when it comes down', () => {
   const path = [[0, 0], [800, 200], [1600, 900]], story = live.weave(read(60, t => ({ team: ['harbor', 'omen'], eyes: 'omen', tokens: [agent('harbor', 3000, 3000), agent('omen', 7000, 7000), ...(t > 4 && t < 8 ? [{ ...tool('harbor.1', 3200, 3000), path }] : [])] })));
   assert.equal(live.at(story, 3).tools.length, 0); assert.deepEqual(live.at(story, 6).tools[0].path, path); assert.equal(live.at(story, 9).tools.length, 0);
-  const cast = live.at(story, story.tools[0].from + .2).casts[0]; assert.equal(cast.id, 'harbor'); assert.equal(cast.x, 3000);
+  const cast = live.at(story, story.tools[0].from + .2).casts[0]; assert.equal(cast.id, 'harbor'); assert.ok(Math.abs(cast.x - 3000) < 1);
 });
 test('a charge used by whoever is on screen is their cast, a blinking bar is not', () => {
   const story = live.weave(read(60, (t, i) => ({ charges: [1, t < 6 ? 1 : .5, i === 12 ? 0 : 1, 0], tokens: [agent('clove', 3000, 3000), agent('omen', 7000, 7000)] })));
@@ -32,4 +32,24 @@ test('a flash blinds the opponent in front of it, not the one behind or behind a
 });
 test('a white screen marks whoever is on screen as flashed', () => {
   const story = live.weave(read(40, t => ({ blind: t > 3 && t < 4, tokens: [agent('clove', 3000, 3000), agent('omen', 7000, 7000)] }))); assert.equal(person(live.at(story, 3.5), 'clove').flashed, true); assert.equal(person(live.at(story, 5), 'clove').flashed, undefined);
+});
+test('a smoke belongs to whoever has one that size and that short, not always to the main smoker', () => {
+  const smoke = (from, to, reach) => live.weave(read(100, t => ({ team: ['clove', 'jett'], tokens: [agent('clove', 3000, 3000), agent('jett', 7000, 7000), ...(t > from && t < to ? [{ ...tool('clove.2', 5000, 5000), cloud: true, reach }] : [])] }))).tools.map(item => item.what);
+  assert.deepEqual(smoke(4, 6.6, 3.55), ['jett.0']); assert.deepEqual(smoke(4, 16, 4.3), ['clove.2']);
+});
+test('a smoke that starts long after its owner died was thrown by someone else', () => {
+  const story = live.weave(read(100, t => ({ team: t < 5 ? ['omen', 'neon'] : ['neon'], foe: ['omen'], tokens: [...(t < 5 ? [agent('omen', 3000, 3000)] : []), agent('neon', 7000, 7000), ...(t > 11 ? [{ ...tool('omen.2', 5000, 5000), cloud: true, reach: 4.4 }] : [])] })));
+  assert.equal(story.tools.length, 1); assert.equal(story.tools[0].side, 'foe');
+});
+test('nobody runs across the map and back within a second', () => {
+  const story = live.weave(read(60, t => ({ team: ['fade', 'omen'], tokens: [agent('fade', t > 6 && t < 6.7 ? 3900 : 3000, 3000), agent('omen', 7000, 7000)] })));
+  for (let t = 5; t < 8; t += .1) assert.ok(Math.abs(person(live.at(story, t), 'fade').x - 3000) < 120, 'at ' + t.toFixed(1));
+});
+test('set utility stays put and keeps its shape however roughly it is read', () => {
+  const story = live.weave(read(80, (t, i) => ({ team: ['neon', 'omen'], tokens: [agent('omen', 7000, 7000), agent('neon', 3000, 3000), { ...tool('neon.0', 3000 + i % 3 * 20, 4000 - i % 2 * 25), path: [[0, 0], [1500 + i % 5 * 60, i % 2 * 30]], tone: 232, wide: 1.1 }] }))), seen = new Set();
+  for (let t = 1; t < 14; t += .3) { const [item] = live.at(story, t).tools; seen.add(JSON.stringify([item.x, item.y, item.path])); } assert.equal(seen.size, 1);
+});
+test('a paused moment becomes a board that can be saved', () => {
+  const core = require('../js/vod-core.js'), story = live.weave(read(60, () => ({ team: ['harbor', 'omen'], foe: ['jett'], eyes: 'omen', tokens: [agent('harbor', 3000.4, 3000), agent('omen', 7000, 7000), agent('jett', 5000, 5000, 'foe'), { ...tool('harbor.1', 3200, 3000), path: [[0, 0], [800.5, 200], [1600, 900]] }, { kind: 'spike', x: 7050, y: 7100 }] }))), tokens = live.tokens(live.at(story, 6)).map((token, i) => ({ id: 't' + i, ...token }));
+  assert.deepEqual(tokens.map(token => token.kind + ' ' + (token.what || '') + ' ' + (token.side || '')), ['agent omen me', 'agent harbor team', 'agent jett foe', 'utility harbor.1 team', 'spike  ']); assert.doesNotThrow(() => core.validateBoard({ map: story.map, tokens, happened: [] }));
 });
