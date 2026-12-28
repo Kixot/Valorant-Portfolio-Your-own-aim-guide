@@ -99,3 +99,14 @@ test('a strategy keeps its name, and a name is checked', () => {
   assert.equal(core.validateReview(make({ name: 'A split' })).boards[0].name, 'A split'); assert.equal(core.validateReview(make({})).boards[0].name, undefined); assert.equal(core.strategyName(make({}).boards[0]), 'Strategy on Haven');
   assert.match(core.reviewText(make({ name: 'A split' })), /My strategies\n0?1:05 A split/); for (const name of ['', '  ', 'x'.repeat(61), 5]) assert.throws(() => core.validateReview(make({ name })));
 });
+// A made up minimap: grey floor, and whatever is painted on it.
+const floor = paint => { const S = minimap.SIZE, data = new Uint8Array(S * S * 4); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) data.set([...(paint(x, y) || [122, 122, 122]), 255], (y * S + x) * 4); return data; };
+test('a ring the other side put down is found whole, and a piece of one is not a ring', () => {
+  const ring = part => floor((x, y) => { const far = Math.hypot(x - 210, y - 190); return Math.abs(far - 72) < 1.6 && Math.atan2(y - 190, x - 210) < part ? [236, 212, 40] : null; });
+  const found = minimap.halos(ring(4), [78]); assert.equal(found.length, 1); assert.ok(Math.hypot(found[0].x - 210, found[0].y - 190) < 3 && Math.abs(found[0].r - 72) < 3); assert.equal(minimap.halos(ring(0), [78]).length, 0); assert.equal(minimap.halos(floor(() => null), [78]).length, 0);
+});
+test('a smoke with a red cross on it is still a smoke, and a dark room is not', () => {
+  const smoke = cross => floor((x, y) => { const dx = x - 200, dy = y - 200; if (cross && Math.abs(Math.abs(dx + 5) - Math.abs(dy - 4)) < 2.6 && Math.abs(dx + 5) < 8) return [225, 45, 60]; return Math.hypot(dx, dy) < 12 ? [48, 50, 52] : null; });
+  for (const cross of [false, true]) { const found = minimap.read(smoke(cross), true).smokes; assert.equal(found.length, 1, String(cross)); assert.ok(Math.hypot(found[0].x - 200, found[0].y - 200) < 5); }
+  assert.equal(minimap.read(floor((x, y) => Math.max(Math.abs(x - 200), Math.abs(y - 200)) < 12 ? [48, 50, 52] : Math.max(Math.abs(x - 200), Math.abs(y - 200)) < 14 ? [250, 250, 250] : null), true).smokes.length, 0);
+});

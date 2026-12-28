@@ -80,3 +80,21 @@ test('someone covered up is not moved onto a teammate who looks like them across
   const story = live.weave(read(80, t => ({ tokens: [t > 3 && t < 12 ? { ...agent('clove', 7020, 7000), sure: .5 } : agent('clove', 2000, 2000), agent('omen', 7000, 7000)].map(item => item.what === 'omen' ? { ...item, sure: 1 } : item) })));
   for (const t of [2, 4, 8, 11, 14]) assert.ok(Math.hypot(person(live.at(story, t), 'clove').x - 2000, person(live.at(story, t), 'clove').y - 2000) < 300, 'at ' + t);
 });
+// The spike on the ground at a spot, or carried by someone.
+const spike = (x, y, by) => ({ kind: 'spike', x, y, ...(by ? { by } : {}) }), duo = [agent('clove', 3000, 3000), agent('omen', 7000, 7000)];
+test('a piece of scenery taken for the spike now and then never shows as one', () => {
+  const story = live.weave(read(100, (t, i) => ({ tokens: [...duo, ...(i === 20 ? [spike(5200, 1900)] : i === 45 ? [spike(1900, 6300)] : i === 70 ? [spike(8100, 4400)] : [])] })));
+  for (let t = 0; t < 20; t += .4) assert.equal(live.at(story, t).spike, null, 'at ' + t);
+});
+test('a dropped spike shows after two clear sightings, and is let go of soon if it is not seen again', () => {
+  const story = live.weave(read(150, t => ({ tokens: [...duo, ...(t > 5.9 && t < 6.7 ? [spike(5000, 5000)] : [])] })));
+  const seen = live.at(story, 6.3).spike; assert.ok(seen && Math.hypot(seen.x - 5000, seen.y - 5000) < 60); assert.equal(live.at(story, 28).spike, null);
+});
+test('the spike stays with its carrier through a false sighting far away', () => {
+  const story = live.weave(read(100, (t, i) => ({ tokens: [agent('clove', 2000 + t * 100, 3000), agent('omen', 7000, 7000), i === 50 ? spike(8800, 1500) : spike(2000 + t * 100 - 130, 3130, 'clove')] })));
+  for (const t of [4, 9.8, 10, 10.2, 16]) assert.ok(Math.hypot(live.at(story, t).spike.x - (2000 + t * 100), live.at(story, t).spike.y - 3000) < 400, 'at ' + t);
+});
+test('an orange wall behind the clock is not a plant', () => {
+  const story = live.weave(read(150, (t, i) => ({ tokens: [...duo, spike(2870, 3130, 'clove')] })).map((item, i) => { item.found.planted = [25, 32, 35, 48].includes(i); return item; }));
+  assert.equal(story.plants.length, 0); assert.equal(live.at(story, 7).spike.state, undefined);
+});
